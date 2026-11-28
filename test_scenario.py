@@ -30,7 +30,7 @@ class Scenario(unittest.TestCase):
             skill='Конкурентный анализ'
             catalog='/?'+urlencode(dict(name='марина',skill=skill))
             data=dict(skill=skill,kind='Кейс-чемпионат',project='Выход на новый рынок',period='май 2026',format=server.TEAM,claim='Выбрала конкурентов и сравнила тарифы',others='Коллеги оценили спрос',fragment='Слайды 5–7')
-            app=request('anna','/new',data,{'work':('slides.txt','Слайд 5 · Таблица сравнения тарифов'),'participation':('certificate.txt','Марина · финалист')},303)
+            app=request('anna','/new',data,{'work':('slides.txt','Слайд 5: Таблица сравнения тарифов'),'participation':('certificate.txt','Марина: финалист')},303)
             self.assertNotIn('Open passport',request('employer',catalog))
             import re
             work_url=re.search(r'href="(/file/\d+)"',request('strategy',app)).group(1)
@@ -110,7 +110,7 @@ class Scenario(unittest.TestCase):
                 query=db.execute('select body from files where app=? and name=?',(app,'orders.sql')).fetchone()[0].decode()
                 self.assertEqual([tuple(row) for row in db.execute(query)],[('сайт',2,1500),('приложение',1,800)])
             client.post('/login',data={'role':'finance','password':'hackathon2026'})
-            self.assertIn('Codex · разбор контрольного запроса',client.get(f'/app/{app}').text)
+            self.assertIn('Codex: разбор контрольного запроса',client.get(f'/app/{app}').text)
         report=dict(completion_id='test-receipt',provider='Closerouter',model='test',received_at='2026-05-18',criteria='Запрос проверен',rating='Частично',authorship='Нет истории',reason='Учебный пример',recommendation='Сверить автора',question='')
         with patch.dict('os.environ',{'CLOSEROUTER_API_KEY':'test'}), patch('ai_review.analyze_application',return_value=report) as provider:
             with TestClient(server.app): pass
@@ -164,7 +164,7 @@ class Scenario(unittest.TestCase):
         for response in [first,second]: self.assertEqual(response.status_code,303)
         client.post('/login',data={'role':'strategy','password':settings['PASSWORD_STRATEGY']})
         teacher_page=client.get(first.headers['location']).text
-        for value in ['Preliminary AI review · Частично','Closerouter','openai/gpt-5.4-mini','Response ID: test','Response received']:
+        for value in ['Preliminary AI review: Частично','Closerouter','openai/gpt-5.4-mini','Response ID: test','Response received']:
             self.assertIn(value,teacher_page)
         manual=first.headers['location']+'/analyze'
         with patch.object(httpx.HTTPTransport,'handle_request',side_effect=respond):

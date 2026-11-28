@@ -29,12 +29,12 @@ MESSAGE_EXACT = {
     'Заявка отправлена': 'Application submitted',
 }
 MESSAGE_PREFIX = {
-    'Учебное подтверждение · ': 'Learning confirmation · ',
-    'Подтверждено · ': 'Confirmed · ',
-    'Причина отказа · ': 'Reason for rejection · ',
-    'Вопрос · ': 'Question · ',
+    'Учебное подтверждение: ': 'Learning confirmation: ',
+    'Подтверждено: ': 'Confirmed: ',
+    'Причина отказа: ': 'Reason for rejection: ',
+    'Вопрос: ': 'Question: ',
 }
-MESSAGE_PREFIX_COURSE = 'Заявка отправлена · '
+MESSAGE_PREFIX_COURSE = 'Заявка отправлена: '
 
 
 def plan(db):
@@ -48,11 +48,11 @@ def plan(db):
         if n:
             changes.append(('files.name', old, new, n))
     for old, new in MESSAGE_EXACT.items():
-        n = db.execute('select count(*) from events where message=?', (old,)).fetchone()[0]
+        n = db.execute("select count(*) from events where replace(message,' · ',': ')=?", (old,)).fetchone()[0]
         if n:
             changes.append(('events.message', old, new, n))
     prefixes = list(MESSAGE_PREFIX) + [MESSAGE_PREFIX_COURSE]
-    rows = db.execute('select id, message from events where ' + ' or '.join('message like ?' for _ in prefixes),
+    rows = db.execute("select id, replace(message,' · ',': ') message from events where " + ' or '.join("replace(message,' · ',': ') like ?" for _ in prefixes),
                       [p + '%' for p in prefixes]).fetchall()
     if rows:
         changes.append(('events.message (prefixed)', '—', '—', len(rows)))
@@ -64,6 +64,7 @@ def apply(db):
         db.execute('update files set label=? where label=?', (new, old))
     for old, new in FILE_NAME_MAP.items():
         db.execute('update files set name=? where name=?', (new, old))
+    db.execute("update events set message=replace(message,' · ',': ')")
     for old, new in MESSAGE_EXACT.items():
         db.execute('update events set message=? where message=?', (new, old))
     for old, new in MESSAGE_PREFIX.items():
@@ -71,7 +72,7 @@ def apply(db):
             db.execute('update events set message=? where id=?', (new + row[1][len(old):], row[0]))
     for row in db.execute('select id, message from events where message like ?', (MESSAGE_PREFIX_COURSE + '%',)).fetchall():
         db.execute('update events set message=? where id=?',
-                   ('Application submitted · ' + row[1][len(MESSAGE_PREFIX_COURSE):], row[0]))
+                   ('Application submitted: ' + row[1][len(MESSAGE_PREFIX_COURSE):], row[0]))
 
 
 def main(argv=None):

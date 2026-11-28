@@ -32,7 +32,7 @@ CATALOG_QUERY = """SELECT * FROM profiles p WHERE published=1 AND EXISTS
     (SELECT 1 FROM apps WHERE student=p.id AND status=?)"""
 PROJECT_EXAMPLE = {
     'kind':'Хакатон','direction':'IT','skill':'SQL','format':'Командная работа',
-    'project':'DegreeOS · каталог опубликованных паспортов','period':'Ноябрь 2026',
+    'project':'DegreeOS: каталог опубликованных паспортов','period':'Ноябрь 2026',
     'claim':'Проверила условия выборки для каталога: в результат попадает профиль с включённой публикацией и хотя бы одним подтверждением.',
     'others':'В учебном сценарии остальные участники отвечали за интерфейс и развёртывание.',
     'fragment':'server.py, Cabinet.show: SQL-запрос каталога, фильтр published и подзапрос EXISTS.',
@@ -201,7 +201,7 @@ def login_book(cta='',lang='en'):
           f'<div class="pp-dots">{dots}</div>'
           f'<button type="button" class="pp-btn" data-next aria-label="{T("Next page")}">{icon("arrow")}</button>'
           f'<span class="pp-count" aria-live="polite">1 {T("of")} {n}</span></nav>')
-    return f'<section class="front front-book" data-book><small>{T("Higher School of Business · HSE University")}</small><div class="pp-stage lp-stage" tabindex="0" aria-label="{T("Flip the pages with the arrow keys")}">{leaves}</div>{ctrl}<div class="lp-foot"><footer>DegreeOS</footer><div class="front-mark" aria-hidden="true">ВШБ</div></div>{cta}</section><script src="/book.js"></script>'
+    return f'<section class="front front-book" data-book><small>{T("Higher School of Business, HSE University")}</small><div class="pp-stage lp-stage" tabindex="0" aria-label="{T("Flip the pages with the arrow keys")}">{leaves}</div>{ctrl}<div class="lp-foot"><footer>DegreeOS</footer><div class="front-mark" aria-hidden="true">ВШБ</div></div>{cta}</section><script src="/book.js"></script>'
 
 
 class Problem(Exception):
@@ -253,7 +253,7 @@ class Cabinet:
         if self.path=='/skills': section='/skills'
         menu=''.join(f'<a href="{u}" aria-current="{("page" if u==section else "false")}">{t}</a>' for u,t in nav) if self.role else ''
         role_label={'student':T('Student'),'employer':T('Employer')}.get(self.kind(),T('Lecturer'))
-        who=f'<small>{T("Higher School of Business · HSE University")}</small>'
+        who=f'<small>{T("Higher School of Business, HSE University")}</small>'
         if self.role:
             name=self.display_name()
             initials=''.join(w[0] for w in name.split()[:2])
@@ -262,7 +262,7 @@ class Cabinet:
             +''.join(f'<a href="/lang?set={code}&amp;next={e(self.path)}" hreflang="{code}" lang="{code}" aria-current="{"true" if code==self.lang else "false"}">{label}</a>' for code,label in [('en','EN'),('ru','RU')])
             +'</nav>')
         who=lang_switch+who
-        return self.sendbody(status,f'<!doctype html><html lang="{self.lang}"><meta charset=utf-8><meta name=viewport content="width=device-width, initial-scale=1"><title>{e(title)} · {T("Passport of Competencies")}</title><link rel=stylesheet href="/style.css"><script defer src="/controls.js"></script><header class="bar"><a class="brand" href="/"><i aria-hidden="true">◈</i>DegreeOS</a><nav class="views">{menu}</nav><aside class="who">{who}</aside></header><main>{body}</main></html>')
+        return self.sendbody(status,f'<!doctype html><html lang="{self.lang}"><meta charset=utf-8><meta name=viewport content="width=device-width, initial-scale=1"><title>{e(title)}: {T("Passport of Competencies")}</title><link rel=stylesheet href="/style.css"><script defer src="/controls.js"></script><header class="bar"><a class="brand" href="/"><i aria-hidden="true">◈</i>DegreeOS</a><nav class="views">{menu}</nav><aside class="who">{who}</aside></header><main>{body}</main></html>')
     def landing_page(self):
         cta='<p class="lp-cta">'+link('/login',self.T('Log in to your cabinet'))+'</p>'
         return self.page(self.T('Passport of Competencies'),'<div class="landing">'+login_book(cta,self.lang)+'</div>')
@@ -282,7 +282,7 @@ class Cabinet:
             fields=(f'<label>{T("Email")}<input type="email" name="email" autocomplete="email" required></label>'
                     f'<label>{T("Password")}<input type="password" name="password" autocomplete="current-password" required></label>'
                     +notice+button(T('Log in'),'arrow'))
-            chips=''.join(f'<a class="demo-chip" href="/login?role={key}">{e(ROLES[key])} · {e(T(label))}</a>' for key,label in [
+            chips=''.join(f'<a class="demo-chip" href="/login?role={key}">{e(ROLES[key])}: {e(T(label))}</a>' for key,label in [
                 ('anna',T('Student')),('strategy',T('Lecturer')),('finance',T('Lecturer')),('employer',T('Employer'))])
             note='' if production() else f'<p class="demo-note">{T("Pilot password for all cabinets:")} <code>hackathon2026</code></p>'
             panel=(f'<h2>{T("Sign in to DegreeOS")}</h2><p class="sub">{T("Sign in with your email and password.")}</p>'
@@ -388,7 +388,7 @@ class Cabinet:
             if excerpt:
                 db.execute('insert into files(app,label,name,body) values(?,?,?,?)',(i,'Result fragment','Work fragment.txt',excerpt.encode()))
             self.savefiles(db,i,{'work':'Work result','participation':'Participation','authorship':'Authorship'})
-            db.execute('insert into events(app,actor,message) values(?,?,?)',(i,self.role,'Application submitted'+(' · '+course if course else '')))
+            db.execute('insert into events(app,actor,message) values(?,?,?)',(i,self.role,'Application submitted'+(': '+course if course else '')))
             return (f'/app/{i}',)
         m=re.fullmatch(r'/app/(\d+)/(reply|ask|approve|reject|oral)',path)
         if not m: raise Problem(403,self.T('Action is not available'))
@@ -406,9 +406,9 @@ class Cabinet:
                 level=v('level',False)
                 if level not in ('1','2','3'): raise Problem(400,self.T('Choose a level from 1 to 3'))
                 db.execute('update apps set basis=?,wording=?,checked=?,level=? where id=?',(v('basis'),v('wording'),date.today().isoformat(),int(level),i))
-                status,message=OK,'Confirmed · '+v('wording')
-            elif op=='reject': status,message=NO,'Reason for rejection · '+v('reason')
-            elif op=='ask': status,message=RETURNED,'Question · '+v('question')
+                status,message=OK,'Confirmed: '+v('wording')
+            elif op=='reject': status,message=NO,'Reason for rejection: '+v('reason')
+            elif op=='ask': status,message=RETURNED,'Question: '+v('question')
             else: raise Problem(409,self.T('Action is not available'))
         else: raise Problem(409,self.T('Action is not available'))
         db.execute('update apps set status=? where id=?',(status,i))
@@ -542,13 +542,14 @@ def new_form(selected='',lang='en'):
     body=(f'<details class="prefill"><summary>{T("Prefill from the DegreeOS project")}</summary><p>{T("Anna’s student application based on the live catalogue query. Check your own contribution before sending. Prefill replaces the text fields of the application.")}</p>'
           f'<button type="button" id="prefill">{T("Fill in the SQL example")}</button></details>')
     body+=f'<div id=config data-catalog="{data}"></div><fieldset><legend>{T("Participation")}</legend><label>{T("Project type")}<select name=kind>{options(TYPES)}</select></label><label id=course>{T("Subject or course topic")}<select name=course></select></label>'
-    body+=field(T('Project name'),'project')+('<div class="period">'+field(T('Start of work'),'period_from','month')+field(T('End of work'),'period_to','month')+'</div>')+f'<label>{T("Work format")}<select name=format>'+options([IND,TEAM])+'</select></label>'+upload(T('Participation confirmation · optional'),'participation')
+    body+=field(T('Project name'),'project')+('<div class="period">'+field(T('Start of work'),'period_from','month')+field(T('End of work'),'period_to','month')+'</div>')+f'<label>{T("Work format")}<select name=format>'+options([IND,TEAM])+'</select></label>'+upload(T('Participation confirmation: optional'),'participation')
     body+=f'</fieldset><fieldset><legend>{T("Personal contribution")}</legend><label>{T("Direction")}<select name=direction></select></label><label>{T("Skill")}<select name=skill></select></label><p class=criterion id=criterion></p>'+area(T('What did you personally do, what decision did you make and what came out of it?'),'claim')+'<div id=team>'+area(T('Which parts were other participants responsible for?'),'others')+'</div>'
-    body+=f'</fieldset><fieldset><legend>{T("Proof of the skill")}</legend><p>{T("Paste a fragment of your work, upload a file or give a link. The whole form is up to 16 MB.")}</p>'+upload(T('Result file'),'work')+area(T('Fragment of the work result'),'work_text',required=False)+field(T('Result link · optional'),'url','url',False)+field(T('Where is your contribution visible? Name the slides, sheet, section or commit'),'fragment')+upload(T('History of versions or other authorship material · optional'),'authorship')+'</fieldset>'+button(T('Send for review'),'send')
+    body+=f'</fieldset><fieldset><legend>{T("Proof of the skill")}</legend><p>{T("Paste a fragment of your work, upload a file or give a link. The whole form is up to 16 MB.")}</p>'+upload(T('Result file'),'work')+area(T('Fragment of the work result'),'work_text',required=False)+field(T('Result link: optional'),'url','url',False)+field(T('Where is your contribution visible? Name the slides, sheet, section or commit'),'fragment')+upload(T('History of versions or other authorship material: optional'),'authorship')+'</fieldset>'+button(T('Send for review'),'send')
     return intro(T('Confirm a skill'),T('Each skill needs its own application. One project can be reused.'))+'<article>'+form('/new',body)+'</article><script src="/form.js"></script>'
 
-HISTORY_PREFIXES=['Confirmed · ','Reason for rejection · ','Question · ','Clarification · ']
+HISTORY_PREFIXES=['Confirmed: ','Reason for rejection: ','Question: ','Clarification: ']
 def history_text(message,lang='en'):
+    message=message.replace(' · ',': ')
     if lang=='en': return message
     for prefix in HISTORY_PREFIXES:
         if message.startswith(prefix): return _t(prefix,lang)+message[len(prefix):]
@@ -562,9 +563,9 @@ def review(db,a,role,lang='en'):
     b=badge(a['status'],lang)+level_badge(a['level'],lang)+intro(e(a['skill']),meta(a['project'],C(a['kind'],lang),C(a['format'],lang),a['period']))
     b+=f'<article><h2>{T("Criterion")}</h2><p class=criterion>'+e(C(SKILLS[a['skill']][0],lang))+f'</p><h3>{T("Student statement")}</h3><p>'+e(a['claim'])+'</p>'
     if a['others']: b+=f'<h3>{T("Contributions of other participants")}</h3><p>'+e(a['others'])+'</p>'
-    b+=f'<h3>{T("Evidence")}</h3><p>{T("Evidence fragment · ")}'+e(a['fragment'])+'</p>'
+    b+=f'<h3>{T("Evidence")}</h3><p>{T("Evidence fragment: ")}'+e(a['fragment'])+'</p>'
     if a['url']: b+=link(a['url'],T('Open the result of the work'))
-    for f in files: b+=f'<p>{e(T(f["label"]))} · <a class="download" href="/file/{f["id"]}">{icon("download")}{T("Download")} {e(f["name"])}</a></p>'
+    for f in files: b+=f'<p>{e(T(f["label"]))}: <a class="download" href="/file/{f["id"]}">{icon("download")}{T("Download")} {e(f["name"])}</a></p>'
     b+='</article>'
     if teacher:
         b+=f'<section id="analysis"><h2>{T("AI review of the materials")}</h2><form method="post" action="/app/{i}/analyze"><button class="action primary">{T("Run AI review")}</button><p role="status" aria-live="polite"></p></form>'
@@ -573,12 +574,12 @@ def review(db,a,role,lang='en'):
     ai_error=json.loads(row['error']) if row and row['error'] else None
     if report:
         data=json.loads(report)
-        b+=f'<details open><summary>{T("Preliminary AI review · ")}'+e(data['rating'])+'</summary>'
+        b+=f'<details open><summary>{T("Preliminary AI review: ")}'+e(data['rating'])+'</summary>'
         if data.get('level') in LEVELS:
             b+=f'<p>{T("AI suggests level")}: <b>'+e(level_label(data['level'],lang))+'</b></p>'
         if data.get('provider'):
             b+='<p><b>'+e(data['provider'])+'</b> '+meta(data['model'])+'<br>'+T('Response received ')+e(data['received_at'])+'<br>'+T('Response ID: ')+e(data['completion_id'])+'</p>'
-        elif data.get('source'): b+='<small>'+T('Source · ')+e(data['source'])+'</small>'
+        elif data.get('source'): b+='<small>'+T('Source: ')+e(data['source'])+'</small>'
         for key,label in ai_review.LABELS.items():
             if data.get(key): b+='<h3>'+(LABELS_EN.get(label,label) if lang=='en' else label)+'</h3><p>'+e(data[key])+'</p>'
         b+='</details>'
@@ -588,7 +589,7 @@ def review(db,a,role,lang='en'):
         if missing: b+='<p>'+T('Missing or invalid fields')+':</p><ul>'+missing+'</ul>'
         b+='<p>'+T('Add the missing materials or fix the fields above, then run the review again.')+'</p></div>'
     elif teacher:
-        b+=f'<details><summary>{T("Preliminary AI review · Demo example")}</summary><p><b>{T("Not enough data.")}</b> '+T('Compare the elements of the criterion with the fragment «{}». The content of the materials has not been checked automatically.',a['fragment'])+'</p>'
+        b+=f'<details><summary>{T("Preliminary AI review: Demo example")}</summary><p><b>{T("Not enough data.")}</b> '+T('Compare the elements of the criterion with the fragment «{}». The content of the materials has not been checked automatically.',a['fragment'])+'</p>'
         if a['url']: b+=f'<p>{T("The link cannot be reviewed automatically in demo mode. Open it manually.")}</p>'
         labels={f['label'] for f in files}
         if 'Participation' in labels: b+=f'<p>{T("A participation confirmation is attached. Check the name and project in the document.")}</p>'
@@ -596,7 +597,7 @@ def review(db,a,role,lang='en'):
         if labels & {'Authorship','Clarification material'}: b+=f'<p>{T("Compare the attached authorship material with the fragment named above.")}</p>'
         b+=f'<p>{T("Which change in the work can be linked to your decision?")}</p></details>'
     if teacher: b+='</section>'
-    b+=f'<article><h2>{T("Application history")}</h2><small>{T("Lecturer · ")}'+e(ROLES.get(a['teacher'],T('Waiting for expert')))+'</small>'
+    b+=f'<article><h2>{T("Application history")}</h2><small>{T("Lecturer: ")}'+e(ROLES.get(a['teacher'],T('Waiting for expert')))+'</small>'
     for r in db.execute('select * from events where app=? order by id',(i,)):
         b+=f'<p><b>{e(actor_name(db,r["actor"]))}</b> '+meta(f'{r["at"]} {T("UTC")}')+f'<br>{e(history_text(r["message"],lang))}</p>'
     b+='</article>'
@@ -615,12 +616,12 @@ def review(db,a,role,lang='en'):
                 except ValueError: ai_level=None
             if ai_level not in LEVELS: ai_level=2
             level_select=('<label>'+T('Skill level')+'<select name=level required>'+''.join(
-                f'<option value="{k}"{" selected" if k==ai_level else ""}>{k} · {e(level_label(k,lang))}</option>' for k in sorted(LEVELS))+'</select>'
+                f'<option value="{k}"{" selected" if k==ai_level else ""}>{k}: {e(level_label(k,lang))}</option>' for k in sorted(LEVELS))+'</select>'
                 +f'<small class="field-hint">{T("AI suggests: {}").format(e(level_label(ai_level,lang)))}</small></label>')
             for title,op,fields,submit_label in [
                 (T('Oral check'),'oral',field(T('Question for the interview'),'question',value=a['oral_question'])+area(T('Interview result'),'result',a['oral_result'],False),T('Save mark')),
                 (T('Request clarification'),'ask',area(T('Questions for the student'),'question'),T('Request clarification')),
-                (T('Confirm'),'approve',level_select+area(T('Internal note · basis for checking personal contribution'),'basis')+area(T('Public wording · what action and what scope is confirmed'),'wording'),T('Confirm')),
+                (T('Confirm'),'approve',level_select+area(T('Internal note: basis for checking personal contribution'),'basis')+area(T('Public wording: what action and what scope is confirmed'),'wording'),T('Confirm')),
                 (T('Reject'),'reject',area(T('Reason for the student'),'reason'),T('Reject'))]:
                 b+=f'<details class="decision {variants[op]}"><summary>{icon(symbols[op])}{title}</summary>'+action(op,fields,submit_label)+'</details>'
     return b

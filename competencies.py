@@ -55,8 +55,8 @@ def seed_sql(db):
          'Учебная запись: на разборе студентка объяснила фильтр и воспроизвела обе суммы.',wording)).lastrowid
     for name,data in [('orders.sql',SQL_WORK),('проверка.txt','Сайт: 1200 + 300 = 1500, два заказа. Приложение: 800, один заказ. Строка возврата исключена.')]:
         db.execute('insert into files(app,label,name,body) values(?,?,?,?)',(app,'Результат работы',name,data.encode()))
-    revision=db.execute('insert into events(app,actor,message) values(?,?,?)',(app,'finance','Learning confirmation · '+wording)).lastrowid
-    report=dict(source='Codex · разбор контрольного запроса', rating='Частично', level=2,
+    revision=db.execute('insert into events(app,actor,message) values(?,?,?)',(app,'finance','Learning confirmation: '+wording)).lastrowid
+    report=dict(source='Codex: разбор контрольного запроса', rating='Частично', level=2,
                 criteria='WHERE сохраняет три оплаченные строки из четырёх. GROUP BY разделяет каналы. При выполнении в SQLite запрос вернул сайт — 2 заказа и 1500 ₽, приложение — 1 заказ и 800 ₽. Обе строки совпали с ручной сверкой.',
                 authorship='Файлы позволяют воспроизвести вычисление. В самих файлах нет истории изменений или подписи автора. Личный вклад известен из заявления и учебной заметки преподавателя.',
                 reason='Запрос решает задачу суммы оплаченных заказов. Для чистой выручки при возврате ранее оплаченного заказа такой фильтр был бы недостаточен.',
@@ -99,7 +99,7 @@ def seed_demo_students(db):
                 (sid,skill,project,'Индивидуальная работа',wording,teacher,wording,level)).lastrowid
             body=(wording+'\n\nПроект: '+project+'. Материал проверен преподавателем.\nКонтроль: результат сверен с исходными данными и повторён на втором наборе.').encode()
             db.execute('insert into files(app,label,name,body) values(?,?,?,?)',(app,'Work result',project+'.txt',body))
-            db.execute('insert into events(app,actor,message) values(?,?,?)',(app,teacher,'Подтверждено · '+wording))
+            db.execute('insert into events(app,actor,message) values(?,?,?)',(app,teacher,'Подтверждено: '+wording))
         skill,project,claim,teacher=pending
         app=db.execute("""insert into apps(student,skill,kind,project,period,format,claim,others,fragment,url,teacher,status,oral)
             values(?,?,'Курсовая',?,'2026','Индивидуальная работа',?,'','','',?,'На проверке',0)""",
