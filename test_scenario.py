@@ -105,7 +105,7 @@ class Scenario(unittest.TestCase):
                 self.assertEqual([tuple(row) for row in db.execute(query)],[('сайт',2,1500),('приложение',1,800)])
             client.post('/login',data={'role':'finance','password':'hackathon2026'})
             self.assertIn('Codex · разбор контрольного запроса',client.get(f'/app/{app}').text)
-        report=dict(criteria='Запрос проверен',rating='Частично',authorship='Нет истории',reason='Учебный пример',recommendation='Сверить автора',question='')
+        report=dict(completion_id='test-receipt',provider='Closerouter',model='test',received_at='2026-05-18',criteria='Запрос проверен',rating='Частично',authorship='Нет истории',reason='Учебный пример',recommendation='Сверить автора',question='')
         with patch.dict('os.environ',{'CLOSEROUTER_API_KEY':'test'}), patch('ai_review.analyze_application',return_value=report) as provider:
             with TestClient(server.app): pass
             with TestClient(server.app): pass
@@ -153,7 +153,9 @@ class Scenario(unittest.TestCase):
             second=client.post('/new',data=data)
         for response in [first,second]: self.assertEqual(response.status_code,303)
         client.post('/login',data={'role':'strategy','password':settings['PASSWORD_STRATEGY']})
-        self.assertIn('ИИ · Частично',client.get(first.headers['location']).text)
+        teacher_page=client.get(first.headers['location']).text
+        for value in ['ИИ · Частично','Closerouter','openai/gpt-5.4-mini','ID ответа: test','Ответ получен']:
+            self.assertIn(value,teacher_page)
         self.assertIn('Демопример',client.get(second.headers['location']).text)
 
 if __name__=='__main__': unittest.main()

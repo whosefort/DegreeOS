@@ -1,4 +1,5 @@
 """Адаптер для сервиса с интерфейсом Chat Completions."""
+from datetime import datetime, timezone
 import json
 import logging
 import os
@@ -51,7 +52,11 @@ def analyze_application(application,criterion,evidence,messages):
                 {'role':'system','content':instruction},
                 {'role':'user','content':json.dumps(payload,ensure_ascii=False)},
             ])
-        return Assessment.model_validate_json(response.choices[0].message.content).model_dump()
+        report=Assessment.model_validate_json(response.choices[0].message.content).model_dump()
+        report.update(provider='Closerouter' if key else 'Настроенный API',
+                      model=response.model or model, completion_id=response.id,
+                      received_at=datetime.now(timezone.utc).isoformat(timespec='seconds'))
+        return report
     except (OpenAIError,ValueError,AttributeError,KeyError,IndexError,TypeError) as exc:
         logging.getLogger(__name__).warning('ИИ-разбор недоступен (%s)',type(exc).__name__)
         return None

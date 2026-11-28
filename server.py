@@ -23,6 +23,16 @@ ROOT = Path(__file__).resolve().parent
 DB = os.environ.get('PASSPORT_DB', str(ROOT / 'passport.sqlite3'))
 ROLES = {'anna':'Анна Соколова', 'strategy':'Мария Волкова', 'finance':'Илья Орлов', 'employer':'Работодатель'}
 from competencies import COURSES, SKILLS, TREE, seed_sql
+CATALOG_QUERY = """SELECT * FROM profiles p WHERE published=1 AND EXISTS
+    (SELECT 1 FROM apps WHERE student=p.id AND status=?)"""
+PROJECT_EXAMPLE = {
+    'kind':'Хакатон','direction':'IT','skill':'SQL','format':'Командная работа',
+    'project':'DegreeOS · каталог опубликованных паспортов','period':'Ноябрь 2026',
+    'claim':'Проверила условия выборки для каталога: в результат попадает профиль с включённой публикацией и хотя бы одним подтверждением.',
+    'others':'В учебном сценарии остальные участники отвечали за интерфейс и развёртывание.',
+    'fragment':'server.py, Cabinet.show: SQL-запрос каталога, фильтр published и подзапрос EXISTS.',
+    'work_text':CATALOG_QUERY+'\n\nПараметр статуса: Подтверждено.\nКонтроль: опубликованный профиль с подтверждением виден; после отзыва публикации исчезает.',
+}
 TYPES = ['Предмет ВШБ','Курсовая','Хакатон','Кейс-чемпионат','Другой проект']
 TEAM = 'Командная работа'
 IND = 'Индивидуальная работа'
@@ -223,10 +233,13 @@ class Cabinet:
                 except ValueError:
                     valid=False
                 if not valid: raise Problem(400,'Укажите HTTP(S)-ссылку')
-            if not url and 'work' not in self.files: raise Problem(400,'Приложите результат работы или ссылку')
+            excerpt=v('work_text',False)
+            if not url and not excerpt and 'work' not in self.files: raise Problem(400,'Приложите файл, вставьте фрагмент работы или укажите ссылку')
             experts=SKILLS[skill][1]
             teacher=random.choice(experts) if experts else None
             i=db.execute('insert into apps(student,skill,kind,project,period,format,claim,others,fragment,url,teacher,status,oral) values(?,?,?,?,?,?,?,?,?,?,?,?,?)',(self.role,skill,kind,v('project'),v('period'),fmt,v('claim'),v('others') if fmt==TEAM else '',v('fragment'),url,teacher,PENDING if teacher else WAIT,int(random.random()<0.1))).lastrowid
+            if excerpt:
+                db.execute('insert into files(app,label,name,body) values(?,?,?,?)',(i,'Фрагмент результата','Фрагмент работы.txt',excerpt.encode()))
             self.savefiles(db,i,{'work':'Результат работы','participation':'Участие','authorship':'Авторство'})
             db.execute('insert into events(app,actor,message) values(?,?,?)',(i,self.role,'Заявка отправлена'+(' · '+course if course else '')))
             return (f'/app/{i}',)
@@ -283,7 +296,7 @@ class Cabinet:
             cards=''.join(f'<a class="row" href="/app/{a["id"]}">{badge(a["status"])}<h2>{e(a["skill"])}</h2>{e(a["project"])} · {e(a["format"])} →</a>' for a in rows)
             return self.page(title,intro(title)+(link('/new','Подтвердить навык') if student else '')+(cards or '<article>Заявок пока нет.</article>'))
         if self.role=='employer' and (path=='/' or path.startswith('/passport/')):
-            sql='select * from profiles p where published=1 and exists(select 1 from apps where student=p.id and status=?)'
+            sql=CATALOG_QUERY
             if path!='/':
                 p=db.execute(sql+' and id=?',(OK,path.split('/')[-1])).fetchone()
                 if not p: raise Problem(404,'Паспорт недоступен')
@@ -311,11 +324,12 @@ class Cabinet:
 
 def new_form(selected=''):
     import json
-    data=e(json.dumps({'selected':selected if selected in SKILLS else '', 'tree':{k:list(v) for k,v in TREE.items()},'courses':COURSES,'skills':{k:v[0] for k,v in SKILLS.items()}},ensure_ascii=False))
-    body=f'<div id=config data-catalog="{data}"></div><fieldset><legend>Участие</legend><label>Тип проекта<select name=kind>{options(TYPES)}</select></label><label id=course>Предмет или тема курсовой<select name=course></select></label>'
+    data=e(json.dumps({'example':PROJECT_EXAMPLE,'selected':selected if selected in SKILLS else '', 'tree':{k:list(v) for k,v in TREE.items()},'courses':COURSES,'skills':{k:v[0] for k,v in SKILLS.items()}},ensure_ascii=False))
+    body='<details class="prefill"><summary>Предзаполнить по проекту DegreeOS</summary><p>Учебная заявка Анны по коду действующего каталога. Проверьте личный вклад перед отправкой. Предзаполнение заменит текстовые поля заявки.</p><button type="button" id="prefill">Заполнить пример SQL</button></details>'
+    body+=f'<div id=config data-catalog="{data}"></div><fieldset><legend>Участие</legend><label>Тип проекта<select name=kind>{options(TYPES)}</select></label><label id=course>Предмет или тема курсовой<select name=course></select></label>'
     body+=field('Название проекта','project')+field('Период работы','period')+'<label>Формат работы<select name=format>'+options([IND,TEAM])+'</select></label>'+upload('Подтверждение участия · по желанию','participation')
     body+='</fieldset><fieldset><legend>Личный вклад</legend><label>Направление<select name=direction></select></label><label>Навык<select name=skill></select></label><p class=criterion id=criterion></p>'+area('Какую задачу выполнили лично вы, какое решение приняли и что получилось?','claim')+'<div id=team>'+area('За какую часть отвечали другие участники?','others')+'</div>'
-    body+='</fieldset><fieldset><legend>Доказательство навыка</legend><p>Приложите файл или укажите ссылку. Общий размер вложений до 16 МБ.</p>'+upload('Файл результата','work')+field('Ссылка на результат','url','url',False)+field('Где виден ваш вклад? Укажите слайды, лист, раздел или коммит','fragment')+upload('История версий или другой материал об авторстве · по желанию','authorship')+'</fieldset>'+button('Отправить на проверку','send')
+    body+='</fieldset><fieldset><legend>Доказательство навыка</legend><p>Вставьте фрагмент работы, загрузите файл или укажите ссылку. Общий размер формы до 16 МБ.</p>'+upload('Файл результата','work')+area('Фрагмент результата работы','work_text',required=False)+field('Ссылка на результат · по желанию','url','url',False)+field('Где виден ваш вклад? Укажите слайды, лист, раздел или коммит','fragment')+upload('История версий или другой материал об авторстве · по желанию','authorship')+'</fieldset>'+button('Отправить на проверку','send')
     return intro('Подтвердить навык','Для каждого навыка подайте отдельную заявку. Один проект можно использовать повторно.')+'<article>'+form('/new',body)+'</article><script src="/form.js"></script>'
 
 def review(db,a,role):
@@ -333,7 +347,9 @@ def review(db,a,role):
     if report and report['report']:
         data=json.loads(report['report'])
         b+='<details><summary>Предварительный разбор ИИ · '+e(data['rating'])+'</summary>'
-        if data.get('source'): b+='<small>Источник · '+e(data['source'])+'</small>'
+        if data.get('provider'):
+            b+='<p><b>'+e(data['provider'])+'</b> · '+e(data['model'])+'<br>Ответ получен '+e(data['received_at'])+'<br>ID ответа: '+e(data['completion_id'])+'</p>'
+        elif data.get('source'): b+='<small>Источник · '+e(data['source'])+'</small>'
         for key,label in ai_review.LABELS.items():
             if data[key]: b+='<h3>'+label+'</h3><p>'+e(data[key])+'</p>'
         b+='</details>'
@@ -379,7 +395,7 @@ async def lifespan(app):
     if ai_review.enabled():
         with connect() as db:
             saved=db.execute('select revision,report from ai_reports where app=?',(seed_app,)).fetchone()
-        if saved and json.loads(saved['report'] or '{}').get('source','').startswith('Codex'):
+        if saved and not json.loads(saved['report'] or '{}').get('completion_id'):
             await run_in_threadpool(analyze,seed_app,saved['revision'])
     yield
 

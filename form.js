@@ -43,3 +43,19 @@ if (catalog.selected) {
   fields.skill.value = catalog.selected;
   criterion();
 }
+
+document.querySelector('#prefill').addEventListener('click', () => {
+  const example = catalog.example;
+  fields.kind.value = example.kind;
+  courses();
+  fields.direction.value = example.direction;
+  skills();
+  fields.skill.value = example.skill;
+  criterion();
+  fields.format.value = example.format;
+  format();
+  for (const name of ['project','period','claim','others','fragment','work_text']) {
+    fields[name].value = example[name];
+  }
+  fields.project.focus();
+});

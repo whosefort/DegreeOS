@@ -16,7 +16,7 @@ python3 -m venv .venv
 
 ## Развёртывание на VPS
 
-На VPS потребуются Linux, Docker Engine, Docker Compose v2 с поддержкой `up --wait` и Python 3. Скопируйте в один каталог Dockerfile, compose.yaml, compose.local.yaml, Caddyfile, .dockerignore, deploy.sh, deploy_proxy.py, setup_env.py, requirements.txt, competencies.py, server.py, ai_review.py, form.js, style.css и каталог fonts/. Из этого каталога запустите мастер установки.
+На VPS потребуются Linux, Docker Engine, Docker Compose v2 с поддержкой `up --wait` и Python 3. Скопируйте в один каталог Dockerfile, compose.yaml, compose.local.yaml, Caddyfile, .dockerignore, deploy.sh, deploy_proxy.py, setup_env.py, requirements.txt, sql_status.py, competencies.py, server.py, ai_review.py, form.js, style.css и каталог fonts/. Из этого каталога запустите мастер установки.
 
 ```sh
 ./deploy.sh
@@ -81,3 +81,7 @@ docker compose run --rm -T app python -c "import shutil,sys; f=open('/data/passp
 ## Дерево и учебный SQL-кейс
 
 «Дерево компетенций» доступно из навигации всех кабинетов. У Анны в паспорте есть подтверждение SQL по проекту «Выручка по каналам». Илья Орлов видит запрос, ручную сверку и внутренний разбор в «Моих проверках». В поставку включён сохранённый разбор Codex по фактически выполненному контрольному запросу. При запуске с настроенным провайдером приложение отправляет материалы кейса в модель. Успешный ответ заменяет начальный разбор и сохраняется в SQLite. При сбое начальный разбор сохраняется, следующая попытка выполняется при перезапуске.
+
+В кабинете Анны откройте «Подтвердить навык» → «Предзаполнить по проекту DegreeOS» → «Заполнить пример SQL». Форма подставит редактируемый пример на основе действительного запроса каталога из server.py. Ссылка необязательна: текстовый фрагмент сохраняется в заявке и передаётся модели как материал. Отправка и решение преподавателя выполняются отдельно.
+
+На VPS выполните `docker compose exec -T app python -m sql_status`. Код 0 означает, что для стартового SQL-кейса сохранён структурированный ответ Closerouter с ID. Команда выводит путь карточки, фактическое имя модели, ID и время получения. Те же поля видны Илье Орлову в разделе «Предварительный разбор ИИ». Старые ответы без ID перепроверяются при старте с настроенным шлюзом.
