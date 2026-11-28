@@ -16,7 +16,7 @@ python3 -m venv .venv
 
 ## Развёртывание на VPS
 
-На VPS потребуются Linux, Docker Engine, Docker Compose v2 с поддержкой `up --wait` и Python 3. Скопируйте в один каталог Dockerfile, compose.yaml, compose.local.yaml, Caddyfile, .dockerignore, deploy.sh, deploy_proxy.py, setup_env.py, requirements.txt, server.py, ai_review.py, form.js, style.css и каталог fonts/. Из этого каталога запустите мастер установки.
+На VPS потребуются Linux, Docker Engine, Docker Compose v2 с поддержкой `up --wait` и Python 3. Скопируйте в один каталог Dockerfile, compose.yaml, compose.local.yaml, Caddyfile, .dockerignore, deploy.sh, deploy_proxy.py, setup_env.py, requirements.txt, competencies.py, server.py, ai_review.py, form.js, style.css и каталог fonts/. Из этого каталога запустите мастер установки.
 
 ```sh
 ./deploy.sh
@@ -76,3 +76,8 @@ docker compose run --rm -T app python -c "import shutil,sys; f=open('/data/passp
 6. Войдите как работодатель. Найдите Анну по навыку, откройте паспорт и нажмите «Написать студенту». Для открытия письма нужен настроенный обработчик mailto. Затем под Анной отключите публикацию и сохраните. При следующем открытии работодатель не увидит паспорт даже по сохранённой ссылке.
 
 Автоматический сквозной тест запускается командой `.venv/bin/python test_scenario.py`. Он использует отдельную временную базу, отдельные сессии и текстовые тестовые вложения.
+
+
+## Дерево и учебный SQL-кейс
+
+«Дерево компетенций» доступно из навигации всех кабинетов. У Анны в паспорте есть подтверждение SQL по проекту «Выручка по каналам». Илья Орлов видит запрос, ручную сверку и внутренний разбор в «Моих проверках». В поставку включён сохранённый разбор Codex по фактически выполненному контрольному запросу. При запуске с настроенным провайдером приложение отправляет материалы кейса в модель. Успешный ответ заменяет начальный разбор и сохраняется в SQLite. При сбое начальный разбор сохраняется, следующая попытка выполняется при перезапуске.

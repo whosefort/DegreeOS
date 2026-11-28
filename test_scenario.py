@@ -32,9 +32,11 @@ class Scenario(unittest.TestCase):
             data=dict(skill=skill,kind='Кейс-чемпионат',project='Выход на новый рынок',period='май 2026',format=server.TEAM,claim='Выбрала конкурентов и сравнила тарифы',others='Коллеги оценили спрос',fragment='Слайды 5–7')
             app=request('anna','/new',data,{'work':('slides.txt','Слайд 5 · Таблица сравнения тарифов'),'participation':('certificate.txt','Анна · финалист')},303)
             self.assertNotIn('Открыть паспорт',request('employer',catalog))
-            self.assertIn('Таблица',request('strategy','/file/1'))
+            import re
+            work_url=re.search(r'href="(/file/\d+)"',request('strategy',app)).group(1)
+            self.assertIn('Таблица',request('strategy',work_url))
             request('finance',app,status=403)
-            request('employer','/file/1',status=403)
+            request('employer',work_url,status=403)
             question='Почему исключены крупнейшие игроки?'
             request('strategy',app+'/ask',dict(question=question),status=303)
             self.assertIn(question,request('anna',app))
@@ -87,6 +89,29 @@ class Scenario(unittest.TestCase):
             client.post('/logout')
             self.assertEqual(client.get(app).status_code,403)
 
+    def test_seed_and_taxonomy(self):
+        folder=self.enterContext(tempfile.TemporaryDirectory())
+        self.enterContext(patch.object(server,'DB',str(Path(folder)/'db')))
+        self.enterContext(patch.dict('os.environ',{'PASSPORT_MODE':'demo','CLOSEROUTER_API_KEY':'','AI_API_KEY':''}))
+        with TestClient(server.app) as client:
+            app=server.init()
+            client.post('/login',data={'role':'anna','password':'hackathon2026'})
+            tree=client.get('/skills').text
+            for name in ('IT','SQL','Python','Архитектура приложений','Финансы'): self.assertIn(name,tree)
+            self.assertIn('SQL',client.get('/').text)
+            with server.connect() as db:
+                self.assertEqual(db.execute('select count(*) from apps where student=? and skill=?',('anna','SQL')).fetchone()[0],1)
+                query=db.execute('select body from files where app=? and name=?',(app,'orders.sql')).fetchone()[0].decode()
+                self.assertEqual([tuple(row) for row in db.execute(query)],[('сайт',2,1500),('приложение',1,800)])
+            client.post('/login',data={'role':'finance','password':'hackathon2026'})
+            self.assertIn('Codex · разбор контрольного запроса',client.get(f'/app/{app}').text)
+        report=dict(criteria='Запрос проверен',rating='Частично',authorship='Нет истории',reason='Учебный пример',recommendation='Сверить автора',question='')
+        with patch.dict('os.environ',{'CLOSEROUTER_API_KEY':'test'}), patch('ai_review.analyze_application',return_value=report) as provider:
+            with TestClient(server.app): pass
+            with TestClient(server.app): pass
+            provider.assert_called_once()
+            self.assertIn(b'GROUP BY',next(item['excerpt'] for item in provider.call_args.args[2] if item['name']=='orders.sql'))
+
     def test_vps_and_provider(self):
         import json
         import httpx2 as httpx
@@ -95,7 +120,8 @@ class Scenario(unittest.TestCase):
         self.enterContext(patch.dict('os.environ',settings))
         folder=self.enterContext(tempfile.TemporaryDirectory())
         self.enterContext(patch.object(server,'DB',str(Path(folder)/'db')))
-        client=self.enterContext(TestClient(server.app,base_url='https://testserver',follow_redirects=False))
+        with patch('ai_review.enabled',return_value=False):
+            client=self.enterContext(TestClient(server.app,base_url='https://testserver',follow_redirects=False))
         self.assertEqual(client.get('/healthz').json(),{'status':'ok'})
         self.assertNotIn('type="password"',client.get('/').text)
         for role in server.ROLES:

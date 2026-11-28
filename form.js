@@ -7,14 +7,21 @@ function criterion() {
   document.querySelector('#criterion').textContent = catalog.skills[fields.skill.value];
 }
 function skills() {
-  choices(fields.skill, catalog.courses[fields.kind.value]?.[fields.course.value] || Object.keys(catalog.skills));
+  const allowed = catalog.courses[fields.kind.value]?.[fields.course.value];
+  choices(fields.skill, catalog.tree[fields.direction.value].filter(skill => !allowed || allowed.includes(skill)));
   criterion();
+}
+function directions() {
+  const allowed = catalog.courses[fields.kind.value]?.[fields.course.value];
+  choices(fields.direction, Object.keys(catalog.tree).filter(name =>
+    !allowed || catalog.tree[name].some(skill => allowed.includes(skill))));
+  skills();
 }
 function courses() {
   const list = catalog.courses[fields.kind.value];
   document.querySelector('#course').hidden = !list;
   choices(fields.course, Object.keys(list || {}));
-  skills();
+  directions();
 }
 function format() {
   const team = fields.format.value === 'Командная работа';
@@ -22,8 +29,17 @@ function format() {
   fields.others.required = team;
 }
 fields.kind.onchange = courses;
-fields.course.onchange = skills;
+fields.course.onchange = directions;
+fields.direction.onchange = skills;
 fields.skill.onchange = criterion;
 fields.format.onchange = format;
 courses();
 format();
+if (catalog.selected) {
+  fields.kind.value = 'Другой проект';
+  courses();
+  fields.direction.value = Object.keys(catalog.tree).find(name => catalog.tree[name].includes(catalog.selected));
+  skills();
+  fields.skill.value = catalog.selected;
+  criterion();
+}

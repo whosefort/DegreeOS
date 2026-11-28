@@ -22,14 +22,8 @@ from urllib.parse import urlsplit, parse_qs, urlencode
 ROOT = Path(__file__).resolve().parent
 DB = os.environ.get('PASSPORT_DB', str(ROOT / 'passport.sqlite3'))
 ROLES = {'anna':'Анна Соколова', 'strategy':'Мария Волкова', 'finance':'Илья Орлов', 'employer':'Работодатель'}
-SKILLS = {
-    'Конкурентный анализ': ('Обосновать выбор конкурентов, сравнить их по значимым параметрам и показать влияние сравнения на рекомендацию.', ['strategy']),
-    'Финансовое моделирование': ('Построить модель денежных потоков, объяснить допущения и проверить чувствительность результата.', ['finance']),
-    'Исследование аудитории': ('Объяснить выбор респондентов, выделить закономерности и обосновать продуктовое решение.', ['strategy']),
-    'Визуализация данных': ('Выбрать подходящий график, обозначить единицы измерения и сформулировать вывод.', [])}
+from competencies import COURSES, SKILLS, TREE, seed_sql
 TYPES = ['Предмет ВШБ','Курсовая','Хакатон','Кейс-чемпионат','Другой проект']
-COURSES = {'Предмет ВШБ': {'Стратегический менеджмент':[list(SKILLS)[0],list(SKILLS)[2]], 'Корпоративные финансы':[list(SKILLS)[1]]},
-           'Курсовая': {'Стратегия выхода на рынок':[list(SKILLS)[0],list(SKILLS)[2]], 'Оценка инвестиционного проекта':[list(SKILLS)[1]]}}
 TEAM = 'Командная работа'
 IND = 'Индивидуальная работа'
 PENDING, RETURNED, OK, NO, WAIT = 'На проверке','Нужно уточнение','Подтверждено','Отклонено','Ожидает эксперта'
@@ -58,14 +52,17 @@ def init():
             db.execute('alter table sessions add column expires integer default 0')
         if not db.execute('select 1 from profiles').fetchone():
             db.executemany('insert into profiles values(?,?,?,?,?)', [('anna',ROLES['anna'],'Бакалавриат ВШБ','anna@example.org',0),('lev','Лев Миронов','Бакалавриат ВШБ','lev@example.org',1)])
-            db.execute("""insert into apps(student,skill,kind,project,format,teacher,status,wording,checked) values('lev',?,'Курсовая','Модель развития кофейни',?,'finance',?,?,?)""",(list(SKILLS)[1],IND,OK,'Лев рассчитал денежный поток кофейни и определил порог безубыточности при росте аренды.','2026-05-18'))
+            db.execute("""insert into apps(student,skill,kind,project,format,teacher,status,wording,checked) values('lev',?,'Курсовая','Модель развития кофейни',?,'finance',?,?,?)""",('Финансовое моделирование',IND,OK,'Лев рассчитал денежный поток кофейни и определил порог безубыточности при росте аренды.','2026-05-18'))
 
+        seed_app=seed_sql(db)
         for skill, (_, experts) in SKILLS.items():
             if experts:
                 waiting=db.execute('select id from apps where status=? and teacher is null and skill=?',(WAIT,skill)).fetchall()
                 for row in waiting:
                     teacher=random.choice(experts)
                     db.execute('update apps set teacher=?,status=? where id=? and status=?',(teacher,PENDING,row['id'],WAIT))
+
+        return seed_app
 
 
 def e(x): return html.escape(str(x or ''), quote=True)
@@ -152,6 +149,8 @@ class Cabinet:
     def page(self,title,body,status=200):
         nav={'anna':[('/','Мой паспорт'),('/apps','Мои заявки')],'employer':[('/','Каталог студентов')]}.get(self.role,[('/','Мои проверки')])
         section='/apps' if self.role=='anna' and (self.path in ('/apps','/new') or self.path.startswith('/app/')) else '/'
+        nav=nav+[('/skills','Дерево компетенций')]
+        if self.path=='/skills': section='/skills'
         menu=''.join(f'<a href="{u}" aria-current="{("page" if u==section else "false")}">{t}</a>' for u,t in nav) if self.role else ''
         role_label={'anna':'Студент','employer':'Работодатель'}.get(self.role,'Преподаватель')
         who='<small>Высшая школа бизнеса · НИУ ВШЭ</small>'
@@ -162,7 +161,7 @@ class Cabinet:
     def login_page(self,role,error=False):
         accounts={'anna':('Студент','Анна Соколова · Бакалавриат ВШБ'),
                   'strategy':('Преподаватель','Мария Волкова · Стратегия'),
-                  'finance':('Преподаватель','Илья Орлов · Финансы'),
+                  'finance':('Преподаватель','Илья Орлов · Финансы и SQL'),
                   'employer':('Работодатель','Каталог опубликованных паспортов')}
         if role is None:
             cards=''.join(f'<form method="get" action="/"><button class="entry" name="role" value="{key}"><i class="role-icon">{icon("student" if key=="anna" else "briefcase" if key=="employer" else "teacher")}</i><strong>{label}</strong><span>{desc}</span><b>Выбрать {icon("arrow")}</b></button></form>'
@@ -213,6 +212,8 @@ class Cabinet:
         if path=='/new' and self.role=='anna':
             kind,skill,fmt=v('kind'),v('skill'),v('format')
             course=v('course',False)
+            direction=v('direction',False)
+            if direction and skill not in TREE.get(direction,{}): raise Problem(400,'Навык не входит в выбранное направление')
             if kind not in TYPES or skill not in SKILLS or fmt not in [TEAM,IND] or (kind in COURSES and skill not in COURSES[kind].get(course,[])): raise Problem(400,'Проверьте тип проекта и навык')
             url=v('url',False)
             if url:
@@ -257,6 +258,15 @@ class Cabinet:
         if not self.role:
             if path!='/': raise Problem(403,'Войдите в демонстрационный кабинет')
             return self.login_page(self.q.get('role'))
+        if path=='/skills':
+            branches=''
+            for direction,skills in TREE.items():
+                entries=''
+                for name,(criterion,_) in skills.items():
+                    choose=link('/new?'+urlencode({'skill':name}),'Подать заявку') if self.role=='anna' else ''
+                    entries+=f'<li><h3>{e(name)}</h3><p>{e(criterion)}</p>{choose}</li>'
+                branches+=f'<details class="branch"><summary>{e(direction)} · {len(skills)}</summary><ul>{entries}</ul></details>'
+            return self.page('Дерево компетенций',intro('Дерево компетенций','Выберите направление, чтобы посмотреть навыки и критерии проверки.')+branches)
         if path=='/' and self.role=='anna':
             p=db.execute('select * from profiles where id=?',(self.role,)).fetchone()
             settings=field('Контактный email','email','email',value=p['email'])+f'<label><input type=checkbox name=published {"checked" if p["published"] else ""}> Показывать мой паспорт работодателям</label>'+button('Сохранить настройки','save','secondary')
@@ -264,7 +274,7 @@ class Cabinet:
             progress='<div class="progress">'+''.join(f'<div><b>{n}</b><span>{label}</span></div>' for n,label in [
                 (counts.get(OK,0),'Подтверждено'),(counts.get(PENDING,0)+counts.get(WAIT,0),'На рассмотрении'),(counts.get(RETURNED,0),'На уточнении')])+'</div>'
             return self.page('Мой паспорт','<div class="titlebar">'+intro('Мой паспорт')+link('/new','Подтвердить навык')+'</div>'+progress+passport(db,p,'<article><h2>Публикация паспорта</h2>'+form('/settings',settings)+'</article>'))
-        if path=='/new' and self.role=='anna': return self.page('Подтвердить навык',new_form())
+        if path=='/new' and self.role=='anna': return self.page('Подтвердить навык',new_form(self.q.get('skill','')))
         if (path=='/apps' and self.role=='anna') or (path=='/' and self.role in ['strategy','finance']):
             student=self.role=='anna'
             title='Мои заявки' if student else 'Мои проверки'
@@ -299,12 +309,12 @@ class Cabinet:
             return self.page(a['skill'],review(db,a,self.role))
         raise Problem(404,'Страница недоступна')
 
-def new_form():
+def new_form(selected=''):
     import json
-    data=e(json.dumps({'courses':COURSES,'skills':{k:v[0] for k,v in SKILLS.items()}},ensure_ascii=False))
+    data=e(json.dumps({'selected':selected if selected in SKILLS else '', 'tree':{k:list(v) for k,v in TREE.items()},'courses':COURSES,'skills':{k:v[0] for k,v in SKILLS.items()}},ensure_ascii=False))
     body=f'<div id=config data-catalog="{data}"></div><fieldset><legend>Участие</legend><label>Тип проекта<select name=kind>{options(TYPES)}</select></label><label id=course>Предмет или тема курсовой<select name=course></select></label>'
     body+=field('Название проекта','project')+field('Период работы','period')+'<label>Формат работы<select name=format>'+options([IND,TEAM])+'</select></label>'+upload('Подтверждение участия · по желанию','participation')
-    body+='</fieldset><fieldset><legend>Личный вклад</legend><label>Навык<select name=skill></select></label><p class=criterion id=criterion></p>'+area('Какую задачу выполнили лично вы, какое решение приняли и что получилось?','claim')+'<div id=team>'+area('За какую часть отвечали другие участники?','others')+'</div>'
+    body+='</fieldset><fieldset><legend>Личный вклад</legend><label>Направление<select name=direction></select></label><label>Навык<select name=skill></select></label><p class=criterion id=criterion></p>'+area('Какую задачу выполнили лично вы, какое решение приняли и что получилось?','claim')+'<div id=team>'+area('За какую часть отвечали другие участники?','others')+'</div>'
     body+='</fieldset><fieldset><legend>Доказательство навыка</legend><p>Приложите файл или укажите ссылку. Общий размер вложений до 16 МБ.</p>'+upload('Файл результата','work')+field('Ссылка на результат','url','url',False)+field('Где виден ваш вклад? Укажите слайды, лист, раздел или коммит','fragment')+upload('История версий или другой материал об авторстве · по желанию','authorship')+'</fieldset>'+button('Отправить на проверку','send')
     return intro('Подтвердить навык','Для каждого навыка подайте отдельную заявку. Один проект можно использовать повторно.')+'<article>'+form('/new',body)+'</article><script src="/form.js"></script>'
 
@@ -323,6 +333,7 @@ def review(db,a,role):
     if report and report['report']:
         data=json.loads(report['report'])
         b+='<details><summary>Предварительный разбор ИИ · '+e(data['rating'])+'</summary>'
+        if data.get('source'): b+='<small>Источник · '+e(data['source'])+'</small>'
         for key,label in ai_review.LABELS.items():
             if data[key]: b+='<h3>'+label+'</h3><p>'+e(data[key])+'</p>'
         b+='</details>'
@@ -364,7 +375,12 @@ async def lifespan(app):
         custom=[p for p in passwords if p!='hackathon2026']
         if len(set(custom))!=len(custom) or any(len(p)<20 for p in custom):
             raise RuntimeError('Используйте пароль хакатона или индивидуальные пароли длиной от 20 символов')
-    init()
+    seed_app=init()
+    if ai_review.enabled():
+        with connect() as db:
+            saved=db.execute('select revision,report from ai_reports where app=?',(seed_app,)).fetchone()
+        if saved and json.loads(saved['report'] or '{}').get('source','').startswith('Codex'):
+            await run_in_threadpool(analyze,seed_app,saved['revision'])
     yield
 
 app=FastAPI(title='Паспорт компетенций', lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
@@ -379,6 +395,7 @@ def analyze(i,revision):
         messages=[row[0] for row in db.execute('select message from events where app=? order by id desc limit 8',(i,))]
     report=ai_review.analyze_application(dict(a),SKILLS[a['skill']][0],evidence,messages)
     if report:
+        report['source']=ai_review.CLOSEROUTER_MODEL if os.getenv('CLOSEROUTER_API_KEY') else os.getenv('AI_MODEL','')
         with connect() as db:
             db.execute('update ai_reports set report=? where app=? and revision=?',(json.dumps(report,ensure_ascii=False),i,revision))
 
@@ -432,7 +449,7 @@ async def submit(request:Request, background_tasks:BackgroundTasks):
             else: cabinet.fields[key]=value
     return await run_in_threadpool(dispatch,request,cabinet,background_tasks)
 
-for path in ['/','/apps','/new','/app/{app_id:int}','/file/{file_id:int}','/passport/{student}','/style.css','/form.js']:
+for path in ['/','/skills','/apps','/new','/app/{app_id:int}','/file/{file_id:int}','/passport/{student}','/style.css','/form.js']:
     app.add_api_route(path,read_page,methods=['GET'])
 for path in ['/login','/logout','/settings','/new','/app/{app_id:int}/{action}']:
     app.add_api_route(path,submit,methods=['POST'])

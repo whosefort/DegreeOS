@@ -32,7 +32,7 @@ def analyze_application(application,criterion,evidence,messages):
     materials=[]
     for item in evidence:
         text=None
-        if Path(item['name']).suffix.lower() in {'.txt','.md','.csv'}:
+        if Path(item['name']).suffix.lower() in {'.txt','.md','.csv','.sql','.py'}:
             text=item['excerpt'].decode('utf-8',errors='replace')
         materials.append({'type':item['label'],'name':item['name'],'excerpt':text})
     payload={'application':{k:str(v or '')[:5000] for k,v in application.items() if k!='url'},

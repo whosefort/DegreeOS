@@ -153,3 +153,4 @@ input[type=file]{border:1px dashed var(--color-gray-dusk);background:var(--panel
 .login form+p{margin-top:16px}.catalog section article .button{margin:4px 4px 0 0}
 @media(max-width:800px){.bar{gap:8px;min-height:60px}.views:not(:empty){border-top:1px solid var(--color-gray-morn3);padding-top:8px}.login>section:last-child{padding:16px}main{padding-block:24px}.progress>div{padding:12px}.progress span{font-size:13px}}
 @media(max-width:480px){.entry{grid-template-columns:32px 1fr auto;gap:4px 8px}.role-icon{width:32px;height:32px}.entry b{font-size:0}.entry span{font-size:13px}.who .quiet{font-size:14px;padding:4px 8px}.catalog article,.side>article,article,details{padding:16px}.progress{margin-block:16px}}
+.branch ul{display:grid;gap:16px;margin-top:16px}.branch li{padding:4px 0 16px 20px;border-left:2px solid var(--color-gray-morn1)}.branch h3{margin-top:0}.branch .button{margin-top:8px}
