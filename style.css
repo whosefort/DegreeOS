@@ -273,3 +273,10 @@ form[aria-busy=true] button:disabled{opacity:.65;cursor:progress}form [role=stat
 .lang a[aria-current=true]{background:#fff;color:var(--btn);box-shadow:0 1px 2px rgb(0 0 0/.1)}
 .lang a:focus-visible{outline:3px solid #2076ff;outline-offset:2px}
 .who{align-items:center;gap:12px}
+.skill-picks{border:0;padding:0;margin:14px 0 0}
+.skill-picks legend{font-size:14px;font-weight:600;margin-bottom:8px;padding:0}
+.check-skill{display:flex;align-items:center;gap:10px;margin:6px 0;padding:8px 10px;border:1px solid var(--line);border-radius:8px;font-weight:400;cursor:pointer;background:white}
+.check-skill:hover{border-color:var(--btn)}
+.check-skill input{width:18px;height:18px;margin:0;flex:none}
+.check-skill:has(input:checked){border-color:var(--btn);background:#f0f5ff}
+.check-skill:has(input:focus-visible){outline:3px solid #2076ff;outline-offset:2px}

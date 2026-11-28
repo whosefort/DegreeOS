@@ -25,7 +25,7 @@ from urllib.parse import urlsplit, parse_qs, urlencode
 
 ROOT = Path(__file__).resolve().parent
 DB = os.environ.get('PASSPORT_DB', str(ROOT / 'passport.sqlite3'))
-ROLES = {'anna':'Сарган Кефалев', 'strategy':'Ставрида Морская', 'finance':'Налим Угрюмов', 'employer':'Плотва Речкина'}
+ROLES = {'anna':'Марина Тихонова', 'strategy':'Игорь Сенин', 'finance':'Олег Громов', 'employer':'Елена Крылова'}
 DEMO_KIND = {'anna':'student', 'strategy':'lecturer', 'finance':'lecturer', 'employer':'employer'}
 from competencies import COURSES, SKILLS, TREE, seed_sql, seed_demo_students
 CATALOG_QUERY = """SELECT * FROM profiles p WHERE published=1 AND EXISTS
@@ -67,8 +67,8 @@ def init():
         if 'expires' not in {c[1] for c in db.execute('pragma table_info(sessions)')}:
             db.execute('alter table sessions add column expires integer default 0')
         if not db.execute('select 1 from profiles').fetchone():
-            db.executemany('insert into profiles values(?,?,?,?,?)', [('anna',ROLES['anna'],'Бакалавриат ВШБ','anna@example.org',0),('lev','Пескарь Гольянов','Бакалавриат ВШБ','lev@example.org',1)])
-            db.execute("""insert into apps(student,skill,kind,project,format,teacher,status,wording,checked) values('lev',?,'Курсовая','Модель развития кофейни',?,'finance',?,?,?)""",('Финансовое моделирование',IND,OK,'Пескарь рассчитал денежный поток кофейни и определил порог безубыточности при росте аренды.','2026-05-18'))
+            db.executemany('insert into profiles values(?,?,?,?,?)', [('anna',ROLES['anna'],'Бакалавриат ВШБ','anna@example.org',0),('lev','Глеб Фомин','Бакалавриат ВШБ','lev@example.org',1)])
+            db.execute("""insert into apps(student,skill,kind,project,format,teacher,status,wording,checked) values('lev',?,'Курсовая','Модель развития кофейни',?,'finance',?,?,?)""",('Финансовое моделирование',IND,OK,'Глеб рассчитал денежный поток кофейни и определил порог безубыточности при росте аренды.','2026-05-18'))
 
         db.execute('create table if not exists ai_jobs(app integer primary key, token text, started real)')
         seed_app=seed_sql(db)
@@ -423,14 +423,18 @@ class Cabinet:
                 p=db.execute(sql+' and id=?',(OK,path.split('/')[-1])).fetchone()
                 if not p: raise Problem(404,self.T('Passport is not available'))
                 return self.page(self.T('Passport of Competencies'),intro(e(p['name']),e(p['program']))+passport(db,p,link('mailto:'+p['email'],self.T('Message the student')),self.lang))
-            name,skill=self.q.get('name',''),self.q.get('skill','')
-            fit=employer_fit(db,skill,self.lang)
-            filters='<form method=get>'+field(self.T('Search by name'),'name','search',required=False,value=name)+'<label>'+self.T('Confirmed skill')+'<select name=skill><option value="">'+self.T('All skills')+'</option>'+options(SKILLS,skill,self.lang)+'</select></label>'+button(self.T('Search'),'search')+(' <a href="/">Сбросить фильтры</a>' if name or skill else '')+'</form>'
+            name=self.q.get('name','')
+            picked=[x for x in self.q.getlist('skill') if x in SKILLS]
+            fit=employer_fit(db,picked,self.lang)
+            checks=''.join(f'<label class="check-skill"><input type="checkbox" name="skill" value="{e(k)}"{" checked" if k in picked else ""}> {e(C(k,self.lang))}</label>' for k in SKILLS)
+            filters=('<form method=get>'+field(self.T('Search by name'),'name','search',required=False,value=name)
+                     +f'<fieldset class="skill-picks"><legend>{self.T("Confirmed skill")}</legend>'+checks+'</fieldset>'
+                     +button(self.T('Search'),'search')+(' <a href="/">'+self.T('Reset filters')+'</a>' if name or picked else '')+'</form>')
             cards=''
             for p in db.execute(sql,(OK,)):
                 skills=[r[0] for r in db.execute('select distinct skill from apps where student=? and status=?',(p['id'],OK))]
-                if name.casefold() in p['name'].casefold() and (not skill or skill in skills):
-                    cards+=f'<article><h2>{e(p["name"])}</h2><p>{e(p["program"])} · {e(", ".join(skills))}</p>'+link('/passport/'+p['id'],self.T('Open passport'))+' '+link('mailto:'+p['email'],self.T('Message the student'))+'</article>'
+                if name.casefold() in p['name'].casefold() and all(k in skills for k in picked):
+                    cards+=f'<article><h2>{e(p["name"])}</h2><p>{e(p["program"])} · {e(", ".join(C(k,self.lang) for k in skills))}</p>'+link('/passport/'+p['id'],self.T('Open passport'))+' '+link('mailto:'+p['email'],self.T('Message the student'))+'</article>'
             return self.page(self.T('Catalogue'),intro(self.T('Student catalogue'))+'<div class="catalog"><article>'+filters+'</article><section>'+fit+(cards or '<article>'+self.T('Nothing matches your search. No published passports.')+'</article>')+'</section></div>')
         if re.fullmatch(r'/file/\d+',path):
             i=path.split('/')[-1]
@@ -467,13 +471,17 @@ def review_queue(db,teacher,lang='en'):
             f'<ol class="queue-list">{items}</ol>'
             +link(f'/app/{rows[0]["id"]}',T('Open the oldest application'))+'</section>')
 
-def employer_fit(db,skill,lang='en'):
+def employer_fit(db,skills,lang='en'):
     T=lambda key,*a: _t(key,lang,*a)
-    if not skill: return ''
-    rows=db.execute('select p.name,max(a.checked) last from profiles p join apps a on a.student=p.id where p.published=1 and a.status=? and a.skill=? group by p.id order by last desc',(OK,skill)).fetchall()
-    if not rows: return f'<section class="fit"><h2>{e(skill)}</h2><p class="sub">{T("No published confirmations of this skill yet.")}</p></section>'
+    if not skills: return ''
+    placeholders=','.join('?' for _ in skills)
+    rows=db.execute(f"""select p.name,max(a.checked) last from profiles p join apps a on a.student=p.id
+        where p.published=1 and a.status=? and a.skill in ({placeholders})
+        group by p.id having count(distinct a.skill)=? order by last desc""",(OK,*skills,len(skills))).fetchall()
+    title=', '.join(C(k,lang) for k in skills)
+    if not rows: return f'<section class="fit"><h2>{e(title)}</h2><p class="sub">{T("No published confirmations of this skill yet.")}</p></section>'
     latest=rows[0]['last'] or '—'
-    return (f'<section class="fit"><div class="fit-head"><div><h2>{e(skill)}</h2><p class="sub">{T("Students with a confirmed skill:")} {len(rows)}</p></div>'
+    return (f'<section class="fit"><div class="fit-head"><div><h2>{e(title)}</h2><p class="sub">{T("Students with a confirmed skill:")} {len(rows)}</p></div>'
             f'<div class="fit-count"><b>{len(rows)}</b><span>{T("in catalogue")}</span></div></div>'
             f'<p class="fit-note">{T("Latest confirmation:")} {e(latest)}</p></section>')
 

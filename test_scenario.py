@@ -28,9 +28,9 @@ class Scenario(unittest.TestCase):
             settings=dict(email='anna@example.org',published='on')
             request('anna','/settings',settings,status=303)
             skill='Конкурентный анализ'
-            catalog='/?'+urlencode(dict(name='сарган',skill=skill))
+            catalog='/?'+urlencode(dict(name='марина',skill=skill))
             data=dict(skill=skill,kind='Кейс-чемпионат',project='Выход на новый рынок',period='май 2026',format=server.TEAM,claim='Выбрала конкурентов и сравнила тарифы',others='Коллеги оценили спрос',fragment='Слайды 5–7')
-            app=request('anna','/new',data,{'work':('slides.txt','Слайд 5 · Таблица сравнения тарифов'),'participation':('certificate.txt','Сарган · финалист')},303)
+            app=request('anna','/new',data,{'work':('slides.txt','Слайд 5 · Таблица сравнения тарифов'),'participation':('certificate.txt','Марина · финалист')},303)
             self.assertNotIn('Open passport',request('employer',catalog))
             import re
             work_url=re.search(r'href="(/file/\d+)"',request('strategy',app)).group(1)
@@ -42,7 +42,7 @@ class Scenario(unittest.TestCase):
             self.assertIn(question,request('anna',app))
             request('anna',app+'/reply',dict(reply='Выбрала компании с тем же сегментом клиентов'),{'extra':('history.txt','История правок Анны')},303)
             self.assertIn('history.txt',request('strategy',app))
-            wording='Сарган сравнил тарифы пяти конкурентов и предложил изменить стартовый пакет.'
+            wording='Марина сравнила тарифы пяти конкурентов и предложила изменить стартовый пакет.'
             request('strategy',app+'/approve',dict(basis='Сверены автор и история изменений',wording=wording),status=303)
             self.assertIn('Open passport',request('employer',catalog))
             page=request('employer','/passport/anna')
