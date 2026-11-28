@@ -103,3 +103,53 @@ form>h2:not(:first-child){padding-top:18px;border-top:1px solid var(--line);marg
 .titlebar{display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap}.titlebar h1{margin:0}.progress{display:flex;gap:clamp(20px,5vw,64px);padding:22px 0;margin:16px 0 28px;border-block:1px solid var(--line)}.progress>div{display:grid;align-content:start;gap:3px}.progress b{font:500 32px/1 var(--serif)}.progress span{font-size:14px;color:var(--mute)}
 .ledger .record{display:grid;grid-template-columns:78px 1fr;gap:20px;background:none;border:0;border-top:1px solid var(--line);padding:18px 0}.seal{align-self:start;display:grid;justify-items:center;align-content:center;width:72px;height:72px;border:4px double currentColor;border-radius:50%;outline:1px dashed currentColor;outline-offset:-8px;color:var(--stamp);font:600 11px var(--mono);letter-spacing:.15em;transform:rotate(-11deg)}.seal b{font-size:22px;line-height:1}
 @media(max-width:540px){.progress{justify-content:space-between;gap:8px}.progress span{font-size:12px}.ledger .record{grid-template-columns:52px 1fr;gap:12px}.seal{width:50px;height:50px}}
+
+/* HSE General Library / Storybook 1.4.0. Passport artwork uses its own palette. */
+@font-face{font-family:"HSE Sans";src:url("/fonts/hse-sans.woff2") format("woff2");font-weight:400;font-display:swap}
+@font-face{font-family:"HSE Slab";src:url("/fonts/hse-slab.woff2") format("woff2");font-weight:400;font-display:swap}
+:root{
+  color-scheme:light;
+  --color-brand-primary:#0050cf;--color-brand-deep:#002d6e;
+  --color-background-gray2:#f8f9fb;--color-base-black:#0f0f14;
+  --color-gray-morn1:#d3d8e6;--color-gray-morn3:#edeff3;--color-gray-dusk:#6b7a99;
+  --color-system-success-deepdark:#096237;--color-system-success-light:#e9f9ef;
+  --color-system-error-deepdark:#b9212e;--color-system-error-light:#ffeeed;
+  --color-system-warning-deepdark:#8f5714;--color-system-warning-light:#fef8ec;
+  --spacing-small3x:8px;--spacing-small2x:12px;--spacing-smallx:16px;--spacing-small:24px;--spacing-medium:32px;--spacing-large:48px;
+  --bg:white;--ink:var(--color-base-black);--mute:#505d75;--line:var(--color-gray-morn1);--panel:var(--color-background-gray2);
+  --btn:var(--color-brand-primary);--btn-ink:white;--stamp:var(--color-brand-primary);--warn:var(--color-system-error-deepdark)
+}
+body{font:400 16px/1.5 "HSE Sans",Arial,sans-serif;background:var(--panel)}
+.pp{font-family:var(--sans)}
+.bar{min-height:72px;padding-inline:max(5vw,16px);background:#fff;backdrop-filter:none;border-bottom:1px solid var(--line)}
+.brand{color:var(--color-brand-deep);font-size:24px}.brand i{background:var(--color-brand-primary);border-radius:4px;box-shadow:none}
+.views{background:none;border:0;gap:8px}.views a{border-radius:4px}.views a[aria-current=page]{background:#f0f5ff;box-shadow:inset 0 -2px var(--btn);color:var(--btn)}
+main{padding-block:var(--spacing-large);max-width:1280px}
+h1:not(.front h1),.login>section:last-child>h2,.skill-name{font:400 clamp(32px,4vw,42px)/1.14 "HSE Slab",Georgia,serif;letter-spacing:-.025em}
+h2:not(.skill-name){font-size:24px}.sub{margin:8px 0 24px}
+article,details,.catalog article,.side>article{border-radius:8px;padding:var(--spacing-small);background:white}
+.progress{border:1px solid var(--line);padding:0;background:white;border-radius:8px;gap:0;display:grid;grid-template-columns:repeat(3,1fr);overflow:hidden}
+.progress>div{padding:16px 24px;border-right:1px solid var(--line);gap:4px}.progress>div:last-child{border:0}.progress b{font:400 32px/1.1 "HSE Sans",sans-serif;color:var(--color-brand-deep)}
+.ledger,.catalog>section{min-width:0}.empty{border:1px dashed var(--line);background:white;border-radius:8px;padding:32px 16px}
+.action,.button,button:not(.entry){gap:8px;min-height:40px;padding:8px 16px;border-radius:4px;border:1px solid transparent;line-height:22px;font-size:16px;transition:background-color .15s,border-color .15s}
+.icon{width:20px;height:20px;flex:none;vertical-align:middle}
+.action.primary{background:var(--btn);color:white}.action.primary:hover{background:var(--color-brand-deep)}
+.action.secondary{background:white;color:var(--btn);border-color:var(--line)}.action.secondary:hover,.quiet:hover{background:#f0f5ff;border-color:var(--btn)}
+.action.success{color:white;background:var(--color-system-success-deepdark)}.action.danger{background:white;color:var(--warn);border-color:var(--warn)}.action.danger:hover{background:var(--color-system-error-light)}
+.action.quiet{background:transparent;color:var(--mute)}.action:active{transform:translateY(1px)}:focus-visible{outline:3px solid #2076ff;outline-offset:3px}
+fieldset{border:0;padding:0;margin:0 0 32px}fieldset+fieldset{border-top:1px solid var(--line);padding-top:16px}
+legend{font:400 24px "HSE Slab",Georgia,serif;padding:0 12px 0 0}.criterion{background:#f0f5ff;color:var(--color-brand-deep);border-radius:4px}
+input:not([type=checkbox]),select,textarea{border-radius:4px;background:white;min-height:44px;border-color:var(--line)}input:focus,textarea:focus,select:focus{outline:2px solid var(--btn);outline-offset:1px}select,input[type=file],label:has(input[type=checkbox]){cursor:pointer}
+input[type=file]{border:1px dashed var(--color-gray-dusk);background:var(--panel);padding:10px}input::file-selector-button{font:inherit;font-weight:600;background:white;color:var(--btn);border:1px solid var(--line);border-radius:4px;margin-right:12px}
+.download,.login a:not(.brand){color:var(--btn);text-underline-offset:3px}.download .icon{margin-right:6px}
+.badge{border-radius:4px;font-weight:600;background:#f0f5ff;color:var(--btn)}.badge[data-state="Подтверждено"]{background:var(--color-system-success-light);color:var(--color-system-success-deepdark)}
+.badge[data-state="Нужно уточнение"],.badge[data-state="Ожидает эксперта"]{background:var(--color-system-warning-light);color:var(--color-system-warning-deepdark)}.badge[data-state="Отклонено"],[role=alert]{background:var(--color-system-error-light);color:var(--warn)}
+[role=alert]{padding:8px 12px;margin:12px 0}.decision summary{color:var(--btn)}.decision.success summary{color:var(--color-system-success-deepdark)}.decision.danger summary{color:var(--warn)}summary .icon{margin:0 8px}
+.row{padding:20px 24px;border:1px solid var(--line);background:white;border-radius:8px}.row:hover,.entry:hover{border-color:var(--btn);background:#f0f5ff}
+.login{max-width:1080px;gap:clamp(24px,5vw,64px)}.login>section:last-child{background:white;padding:var(--spacing-medium);border:1px solid var(--line);border-radius:8px}.login>section:last-child>h2{font-size:32px;margin-bottom:24px}
+.grid{display:grid;gap:8px}.grid form{border:0;padding:0}.entry{grid-template-columns:40px 1fr auto;gap:2px 12px;padding:12px;border:1px solid var(--line);border-radius:4px;align-items:center}
+.role-icon{grid-area:1/1/3/2;background:#f0f5ff;color:var(--btn);width:40px;height:40px;display:grid;place-items:center;border-radius:4px}
+.entry strong{grid-area:1/2;font:600 18px/1.2 "HSE Sans",sans-serif}.entry span{grid-area:2/2}.entry b{grid-area:1/3/3/4;color:var(--btn)}.entry b .icon{width:16px}
+.login form+p{margin-top:16px}.catalog section article .button{margin:4px 4px 0 0}
+@media(max-width:800px){.bar{gap:8px;min-height:60px}.views:not(:empty){border-top:1px solid var(--color-gray-morn3);padding-top:8px}.login>section:last-child{padding:16px}main{padding-block:24px}.progress>div{padding:12px}.progress span{font-size:13px}}
+@media(max-width:480px){.entry{grid-template-columns:32px 1fr auto;gap:4px 8px}.role-icon{width:32px;height:32px}.entry b{font-size:0}.entry span{font-size:13px}.who .quiet{font-size:14px;padding:4px 8px}.catalog article,.side>article,article,details{padding:16px}.progress{margin-block:16px}}

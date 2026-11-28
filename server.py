@@ -5,6 +5,7 @@ import hashlib
 import time
 import json
 from fastapi import FastAPI, Request, BackgroundTasks
+from starlette.staticfiles import StaticFiles
 from starlette.responses import Response, RedirectResponse
 from starlette.datastructures import UploadFile
 from starlette.concurrency import run_in_threadpool
@@ -74,7 +75,32 @@ def field(label,name,typ='text',required=True,value=''):
 def area(label,name,value='',required=True):
     return f'<label>{label}<textarea name="{name}" {"required" if required else ""}>{e(value)}</textarea></label>'
 def form(action,body): return f'<form method="post" enctype="multipart/form-data" action="{action}">{body}</form>'
-def link(url,label): return f'<a class="button" href="{e(url)}">{label}</a>'
+ICON_PATHS = {
+    'add':'M12 5v14M5 12h14', 'arrow':'M5 12h14m-6-6 6 6-6 6',
+    'mail':'M3 5h18v14H3z M3 6l9 7 9-7', 'external':'M14 4h6v6m0-6L10 14m1-9H5v14h14v-6',
+    'check':'m4 12 5 5L20 6', 'close':'m6 6 12 12M18 6 6 18',
+    'message':'M3 4h18v12H9l-6 5z', 'save':'M4 3h13l3 3v15H4z M8 3v6h8V3 M8 21v-7h8v7',
+    'search':'M16 16l5 5 M18 10a8 8 0 1 1-16 0 8 8 0 0 1 16 0',
+    'download':'M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4',
+    'exit':'M10 4H4v16h6m-1-8h12m-5-5 5 5-5 5',
+    'send':'m3 4 19 8-19 8 3-8z M6 12h16',
+    'student':'m2 9 10-5 10 5-10 5z M6 11v5q6 5 12 0v-5',
+    'teacher':'M4 3h16v12H4z M12 15v5m-5 1 5-3 5 3',
+    'briefcase':'M3 7h18v13H3z M8 7V4h8v3 M3 12q9 5 18 0',
+}
+def icon(name):
+    return f'<svg class="icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="{ICON_PATHS[name]}"/></svg>'
+
+def button(label,symbol,variant='primary'):
+    return f'<button class="action {variant}">{icon(symbol)}{label}</button>'
+
+def link(url,label):
+    if url=='/new': symbol,variant='add','primary'
+    elif url.startswith('mailto:'): symbol,variant='mail','secondary'
+    elif url.startswith('/'): symbol,variant='arrow','secondary'
+    else: symbol,variant='external','secondary'
+    return f'<a class="button action {variant}" href="{e(url)}">{icon(symbol)}{label}</a>'
+
 def badge(s): return f'<span class="badge" data-state="{e(s)}">{e(s)}</span>'
 def upload(label,name): return field(label,name,'file',False)
 def intro(title,sub=''): return f'<h1>{title}</h1><p class="sub">{sub}</p>'
@@ -131,7 +157,7 @@ class Cabinet:
         who='<small>Высшая школа бизнеса · НИУ ВШЭ</small>'
         if self.role:
             initials=''.join(w[0] for w in ROLES[self.role].split()[:2])
-            who=f'<span class="av">{e(initials)}</span><div>{e(ROLES[self.role])}<small>{role_label}</small></div>'+form('/logout','<button class="quiet">Выйти</button>')
+            who=f'<span class="av">{e(initials)}</span><div>{e(ROLES[self.role])}<small>{role_label}</small></div>'+form('/logout',button('Выйти','exit','quiet'))
         return self.sendbody(status,f'<!doctype html><html lang="ru"><meta charset=utf-8><meta name=viewport content="width=device-width, initial-scale=1"><title>{e(title)} · Паспорт компетенций</title><link rel=stylesheet href="/style.css"><header class="bar"><a class="brand" href="/"><i aria-hidden="true">◈</i>DegreeOS</a><nav class="views">{menu}</nav><aside class="who">{who}</aside></header><main>{body}</main></html>')
     def login_page(self,role,error=False):
         accounts={'anna':('Студент','Анна Соколова · Бакалавриат ВШБ'),
@@ -139,13 +165,13 @@ class Cabinet:
                   'finance':('Преподаватель','Илья Орлов · Финансы'),
                   'employer':('Работодатель','Каталог опубликованных паспортов')}
         if role is None:
-            cards=''.join(f'<form method="get" action="/"><button class="entry" name="role" value="{key}"><strong>{label}</strong><span>{desc}</span><b>Выбрать →</b></button></form>'
+            cards=''.join(f'<form method="get" action="/"><button class="entry" name="role" value="{key}"><i class="role-icon">{icon("student" if key=="anna" else "briefcase" if key=="employer" else "teacher")}</i><strong>{label}</strong><span>{desc}</span><b>Выбрать {icon("arrow")}</b></button></form>'
                           for key,(label,desc) in accounts.items())
             panel='<h2>Выберите кабинет</h2><div class="grid">'+cards+'</div>'
         elif role in accounts:
             label,desc=accounts[role]
             notice='<p role="alert">Неверный пароль. Попробуйте ещё раз.</p>' if error else ''
-            fields=f'<input type="hidden" name="role" value="{role}"><label>Пароль<input type="password" name="password" autocomplete="current-password" autofocus required></label>'+notice+'<button>Войти</button>'
+            fields=f'<input type="hidden" name="role" value="{role}"><label>Пароль<input type="password" name="password" autocomplete="current-password" autofocus required></label>'+notice+button('Войти','arrow')
             panel=f'<h2>{label}</h2><p class="sub">{desc}</p>'+form('/login',fields)+'<p><a href="/">Выбрать другой кабинет</a></p>'
         else:
             raise Problem(400,'Неизвестная роль')
@@ -233,7 +259,7 @@ class Cabinet:
             return self.login_page(self.q.get('role'))
         if path=='/' and self.role=='anna':
             p=db.execute('select * from profiles where id=?',(self.role,)).fetchone()
-            settings=field('Контактный email','email','email',value=p['email'])+f'<label><input type=checkbox name=published {"checked" if p["published"] else ""}> Показывать мой паспорт работодателям</label><button>Сохранить настройки</button>'
+            settings=field('Контактный email','email','email',value=p['email'])+f'<label><input type=checkbox name=published {"checked" if p["published"] else ""}> Показывать мой паспорт работодателям</label>'+button('Сохранить настройки','save','secondary')
             counts={row['status']:row['total'] for row in db.execute('select status,count(*) total from apps where student=? group by status',(self.role,))}
             progress='<div class="progress">'+''.join(f'<div><b>{n}</b><span>{label}</span></div>' for n,label in [
                 (counts.get(OK,0),'Подтверждено'),(counts.get(PENDING,0)+counts.get(WAIT,0),'На рассмотрении'),(counts.get(RETURNED,0),'На уточнении')])+'</div>'
@@ -253,7 +279,7 @@ class Cabinet:
                 if not p: raise Problem(404,'Паспорт недоступен')
                 return self.page('Паспорт',intro(e(p['name']),e(p['program']))+passport(db,p,link('mailto:'+p['email'],'Написать студенту')))
             name,skill=self.q.get('name',''),self.q.get('skill','')
-            filters='<form method=get>'+field('Поиск по имени','name',required=False,value=name)+'<label>Подтверждённый навык<select name=skill><option value="">Все навыки</option>'+options(SKILLS,skill)+'</select></label><button>Найти</button></form>'
+            filters='<form method=get>'+field('Поиск по имени','name',required=False,value=name)+'<label>Подтверждённый навык<select name=skill><option value="">Все навыки</option>'+options(SKILLS,skill)+'</select></label>'+button('Найти','search')+'</form>'
             cards=''
             for p in db.execute(sql,(OK,)):
                 skills=[r[0] for r in db.execute('select distinct skill from apps where student=? and status=?',(p['id'],OK))]
@@ -276,10 +302,10 @@ class Cabinet:
 def new_form():
     import json
     data=e(json.dumps({'courses':COURSES,'skills':{k:v[0] for k,v in SKILLS.items()}},ensure_ascii=False))
-    body=f'<div id=config data-catalog="{data}"></div><h2>Участие</h2><label>Тип проекта<select name=kind>{options(TYPES)}</select></label><label id=course>Предмет или тема курсовой<select name=course></select></label>'
+    body=f'<div id=config data-catalog="{data}"></div><fieldset><legend>Участие</legend><label>Тип проекта<select name=kind>{options(TYPES)}</select></label><label id=course>Предмет или тема курсовой<select name=course></select></label>'
     body+=field('Название проекта','project')+field('Период работы','period')+'<label>Формат работы<select name=format>'+options([IND,TEAM])+'</select></label>'+upload('Подтверждение участия · по желанию','participation')
-    body+='<h2>Личный вклад</h2><label>Навык<select name=skill></select></label><p class=criterion id=criterion></p>'+area('Какую задачу выполнили лично вы, какое решение приняли и что получилось?','claim')+'<div id=team>'+area('За какую часть отвечали другие участники?','others')+'</div>'
-    body+='<h2>Доказательство навыка</h2><p>Приложите файл или укажите ссылку. Общий размер вложений до 16 МБ.</p>'+upload('Файл результата','work')+field('Ссылка на результат','url','url',False)+field('Где виден ваш вклад? Укажите слайды, лист, раздел или коммит','fragment')+upload('История версий или другой материал об авторстве · по желанию','authorship')+'<button>Отправить на проверку</button>'
+    body+='</fieldset><fieldset><legend>Личный вклад</legend><label>Навык<select name=skill></select></label><p class=criterion id=criterion></p>'+area('Какую задачу выполнили лично вы, какое решение приняли и что получилось?','claim')+'<div id=team>'+area('За какую часть отвечали другие участники?','others')+'</div>'
+    body+='</fieldset><fieldset><legend>Доказательство навыка</legend><p>Приложите файл или укажите ссылку. Общий размер вложений до 16 МБ.</p>'+upload('Файл результата','work')+field('Ссылка на результат','url','url',False)+field('Где виден ваш вклад? Укажите слайды, лист, раздел или коммит','fragment')+upload('История версий или другой материал об авторстве · по желанию','authorship')+'</fieldset>'+button('Отправить на проверку','send')
     return intro('Подтвердить навык','Для каждого навыка подайте отдельную заявку. Один проект можно использовать повторно.')+'<article>'+form('/new',body)+'</article><script src="/form.js"></script>'
 
 def review(db,a,role):
@@ -291,7 +317,7 @@ def review(db,a,role):
     if a['others']: b+='<h3>Вклад других участников</h3><p>'+e(a['others'])+'</p>'
     b+='<h3>Доказательства</h3><p>Указанный фрагмент · '+e(a['fragment'])+'</p>'
     if a['url']: b+=link(a['url'],'Открыть результат работы')
-    for f in files: b+=f'<p>{e(f["label"])} · <a href="/file/{f["id"]}">{e(f["name"])}</a></p>'
+    for f in files: b+=f'<p>{e(f["label"])} · <a class="download" href="/file/{f["id"]}">{icon("download")}Скачать {e(f["name"])}</a></p>'
     b+='</article>'
     report=db.execute('select report from ai_reports where app=?',(i,)).fetchone() if teacher else None
     if report and report['report']:
@@ -312,18 +338,20 @@ def review(db,a,role):
     for r in db.execute('select * from events where app=? order by id',(i,)):
         b+=f'<p><b>{e(ROLES.get(r["actor"],r["actor"]))}</b> · {e(r["at"])} UTC<br>{e(r["message"])}</p>'
     b+='</article>'
-    def action(op,fields,title): return form(f'/app/{i}/{op}',fields+'<button>'+title+'</button>')
+    symbols={'oral':'save','ask':'message','approve':'check','reject':'close','reply':'send'}
+    variants={'oral':'secondary','ask':'secondary','approve':'success','reject':'danger','reply':'primary'}
+    def action(op,fields,title): return form(f'/app/{i}/{op}',fields+button(title,symbols[op],variants[op]))
     if role==a['student'] and a['status']==RETURNED: b+='<article>'+action('reply',area('Ответ преподавателю','reply')+upload('Дополнительный материал','extra'),'Отправить уточнение')+'</article>'
     if teacher:
         if a['oral']: b+='<article><b>Отмечено для устной проверки</b><p>'+e(a['oral_question'])+'</p><p>'+e(a['oral_result'])+'</p></article>'
         if a['basis']: b+='<article><h3>Основание подтверждения</h3>'+e(a['basis'])+'</article>'
         if a['status']==PENDING:
-            for title,op,fields,button in [
+            for title,op,fields,submit_label in [
                 ('Устная проверка','oral',field('Вопрос для беседы','question',value=a['oral_question'])+area('Итог беседы','result',a['oral_result'],False),'Сохранить отметку'),
                 ('Запросить уточнение','ask',area('Вопрос студенту','question'),'Запросить уточнение'),
                 ('Подтвердить','approve',area('Внутренняя заметка · основание проверки личного вклада','basis')+area('Публичная формулировка · какое действие и в каком объёме подтверждено','wording'),'Подтвердить'),
                 ('Отклонить','reject',area('Причина для студента','reason'),'Отклонить')]:
-                b+=f'<details><summary>{title}</summary>'+action(op,fields,button)+'</details>'
+                b+=f'<details class="decision {variants[op]}"><summary>{icon(symbols[op])}{title}</summary>'+action(op,fields,submit_label)+'</details>'
     return b
 
 @asynccontextmanager
@@ -340,6 +368,8 @@ async def lifespan(app):
     yield
 
 app=FastAPI(title='Паспорт компетенций', lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
+
+app.mount('/fonts',StaticFiles(directory=ROOT/'fonts'),name='fonts')
 
 def analyze(i,revision):
     if not ai_review.enabled(): return
