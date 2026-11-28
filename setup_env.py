@@ -4,7 +4,6 @@ import getpass
 import os
 from pathlib import Path
 import re
-import secrets
 import subprocess
 import sys
 import tempfile
@@ -43,11 +42,19 @@ def save(text):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('domain', nargs='?')
+    parser.add_argument('--hackathon-passwords', action='store_true', help='Применить пароль хакатона ко всем четырём кабинетам')
     args = parser.parse_args()
     env = Path('.env')
     text = env.read_text() if env.exists() else ''
     settings = dict(line.split('=',1) for line in text.splitlines() if '=' in line)
     values = {}
+    if args.hackathon_passwords:
+        if args.domain or not env.exists():
+            parser.error('Для новой установки запустите ./deploy.sh без аргументов.')
+        save(update(text,{'PASSWORD_'+role:'hackathon2026' for role in ('ANNA','STRATEGY','FINANCE','EMPLOYER')}))
+        subprocess.run(['docker','compose','up','-d','--build','--no-deps','--wait','app'],check=True)
+        print('Пароль хакатона применён ко всем четырём кабинетам.')
+        return
     if args.domain:
         if env.exists():
             parser.exit(1,'Файл .env уже существует.\n')
@@ -109,7 +116,7 @@ def main():
     for role in ('ANNA','STRATEGY','FINANCE','EMPLOYER'):
         name = 'PASSWORD_'+role
         if not settings.get(name):
-            values[name] = secrets.token_urlsafe(32)
+            values[name] = 'hackathon2026'
     if 'CLOSEROUTER_API_KEY' not in settings:
         values.setdefault('CLOSEROUTER_API_KEY','')
     save(update(text,values))

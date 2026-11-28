@@ -89,10 +89,9 @@ class Scenario(unittest.TestCase):
 
     def test_vps_and_provider(self):
         import json
-        import secrets
         import httpx2 as httpx
         settings={'PASSPORT_MODE':'production','CLOSEROUTER_API_KEY':'test'}
-        for role in server.ROLES: settings['PASSWORD_'+role.upper()]=secrets.token_hex(24)
+        for role in server.ROLES: settings['PASSWORD_'+role.upper()]='hackathon2026'
         self.enterContext(patch.dict('os.environ',settings))
         folder=self.enterContext(tempfile.TemporaryDirectory())
         self.enterContext(patch.object(server,'DB',str(Path(folder)/'db')))

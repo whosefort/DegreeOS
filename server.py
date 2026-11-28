@@ -320,8 +320,9 @@ async def lifespan(app):
         raise RuntimeError('Неизвестный PASSPORT_MODE')
     if production():
         passwords=[credential(role) for role in ROLES]
-        if len(set(passwords))!=len(ROLES) or any(len(p)<20 for p in passwords):
-            raise RuntimeError('Настройте четыре разных пароля длиной от 20 символов')
+        custom=[p for p in passwords if p!='hackathon2026']
+        if len(set(custom))!=len(custom) or any(len(p)<20 for p in custom):
+            raise RuntimeError('Используйте пароль хакатона или индивидуальные пароли длиной от 20 символов')
     init()
     yield
 
