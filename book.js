@@ -1,44 +1,40 @@
-// Progressive enhancement: without this script the first page of the passport stays visible.
+// Booklet: each .leaf is one sheet. Sheets left of the current page are turned
+// around the spine; the next sheet stays underneath. Without JS the cover shows.
 for (const book of document.querySelectorAll('[data-book]')) {
-  const stage = book.querySelector('.pp-stage');
-  const leaves = [...book.querySelectorAll('.pp-leaf')];
-  const dots = [...book.querySelectorAll('.pp-dot')];
+  const stage = book.querySelector('.book-stage');
+  const leaves = [...book.querySelectorAll('.leaf')];
+  const dots = [...book.querySelectorAll('.book-dot')];
   const prev = book.querySelector('[data-prev]');
   const next = book.querySelector('[data-next]');
-  const count = book.querySelector('.pp-count');
-  const reduce = matchMedia('(prefers-reduced-motion: reduce)');
-  let index = -1;
+  const count = book.querySelector('.book-count');
+  let index = 0;
 
-  const show = (to, focus) => {
-    const target = Math.max(0, Math.min(leaves.length - 1, to));
-    const from = index;
-    if (target === from) return;
-    index = target;
+  const render = () => {
     leaves.forEach((leaf, i) => {
-      const active = i === index;
-      leaf.classList.toggle('is-active', active);
-      leaf.classList.toggle('is-before', i < index);
-      leaf.setAttribute('aria-hidden', String(!active));
-      leaf.inert = !active;
+      const turned = i < index;
+      leaf.classList.toggle('is-turned', turned);
+      leaf.style.zIndex = String(turned ? i + 1 : leaves.length - i + 1);
+      leaf.setAttribute('aria-hidden', String(i !== index));
+      leaf.inert = i !== index;
     });
-    dots.forEach((dot, i) => {
-      dot.setAttribute('aria-current', i === index ? 'step' : 'false');
-    });
+    dots.forEach((dot, i) => dot.setAttribute('aria-current', i === index ? 'step' : 'false'));
     prev.disabled = index === 0;
     next.disabled = index === leaves.length - 1;
     count.textContent = `${index + 1} ${document.documentElement.lang === 'ru' ? 'из' : 'of'} ${leaves.length}`;
+  };
+
+  const show = (to, focus) => {
+    const target = Math.max(0, Math.min(leaves.length - 1, to));
+    if (target === index) return;
+    index = target;
+    render();
     if (focus) stage.focus({preventScroll: true});
-    if (!reduce.matches && from !== -1) {
-      book.classList.toggle('turning-back', index < from);
-      book.classList.remove('turning');
-      void book.offsetWidth;
-      book.classList.add('turning');
-    }
   };
 
   prev.addEventListener('click', () => show(index - 1, true));
   next.addEventListener('click', () => show(index + 1, true));
   dots.forEach((dot, i) => dot.addEventListener('click', () => show(i, true)));
+
   stage.addEventListener('keydown', event => {
     if (event.key === 'ArrowRight' || event.key === 'PageDown') {event.preventDefault(); show(index + 1);}
     if (event.key === 'ArrowLeft' || event.key === 'PageUp') {event.preventDefault(); show(index - 1);}
@@ -58,5 +54,5 @@ for (const book of document.querySelectorAll('[data-book]')) {
     if (Math.abs(delta) > 40) show(index + (delta < 0 ? 1 : -1));
   });
 
-  show(0);
+  render();
 }

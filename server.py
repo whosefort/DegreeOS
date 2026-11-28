@@ -194,15 +194,22 @@ def login_book(cta='',lang='en'):
     T=lambda key,*a: _t(key,lang,*a)
     pages=cover_pages(lang)
     n=len(pages)
-    leaves=''.join(f'<div class="lp-leaf pp-leaf{" is-active" if i==0 else ""}" role="group" aria-roledescription="{T("Page")}" aria-label="{i+1} {T("of")} {n}: {e(t)}">{b}</div>' for i,(t,b) in enumerate(pages))
-    dots=''.join(f'<button type="button" class="pp-dot" data-go="{i}" aria-label="{T("Page")} {i+1}: {e(t)}"></button>' for i,(t,_) in enumerate(pages))
-    ctrl=('<nav class="pp-ctrl lp-ctrl" aria-label="'+T('Navigation')+'">'
-          f'<button type="button" class="pp-btn" data-prev aria-label="{T("Previous page")}" disabled>{icon("arrow")}</button>'
-          f'<div class="pp-dots">{dots}</div>'
-          f'<button type="button" class="pp-btn" data-next aria-label="{T("Next page")}">{icon("arrow")}</button>'
-          f'<span class="pp-count" aria-live="polite">1 {T("of")} {n}</span></nav>')
-    return f'<section class="front front-book" data-book><small>{T("Higher School of Business, HSE University")}</small><div class="pp-stage lp-stage" tabindex="0" aria-label="{T("Flip the pages with the arrow keys")}">{leaves}</div>{ctrl}<div class="lp-foot"><footer>DegreeOS</footer><div class="front-mark" aria-hidden="true">ВШБ</div></div>{cta}</section><script src="/book.js"></script>'
-
+    cover=f'<small class="cover-kicker">{T("Higher School of Business, HSE University")}</small>'+pages[0][1]+f'<div class="cover-foot"><span>DegreeOS</span><span class="cover-mark" aria-hidden="true">ВШБ</span></div>'+cta
+    leaves=[f'<div class="leaf" data-leaf="0" role="group" aria-roledescription="{T("Page")}" aria-label="1 {T("of")} {n}"><div class="leaf-face leaf-front book-cover">{cover}</div><div class="leaf-face leaf-back"><div class="paper paper-back"><span class="pn">1</span></div></div></div>']
+    for i,(title,body) in enumerate(pages[1:],start=1):
+        leaves.append(
+            f'<div class="leaf" data-leaf="{i}" role="group" aria-roledescription="{T("Page")}" aria-label="{i+1} {T("of")} {n}: {e(title)}">'
+            f'<div class="leaf-face leaf-front"><div class="paper"><div class="paper-top"><span>{T("Higher School of Business, HSE University")}</span><span>{i+1} / {n}</span></div>'
+            f'<h2>{e(title)}</h2><div class="paper-body">{body}</div><div class="paper-foot"><span>DegreeOS</span><span>{i+1}</span></div></div></div>'
+            f'<div class="leaf-face leaf-back"><div class="paper paper-back"><span class="pn">{i+1}</span></div></div></div>')
+    dots=''.join(f'<button type="button" class="book-dot" data-go="{i}" aria-label="{T("Page")} {i+1}: {e(t)}"></button>' for i,(t,_) in enumerate(pages))
+    ctrl=('<nav class="book-ctrl" aria-label="'+T('Navigation')+'">'
+          f'<button type="button" class="book-btn" data-prev aria-label="{T("Previous page")}" disabled>{icon("arrow")}</button>'
+          f'<div class="book-dots">{dots}</div>'
+          f'<button type="button" class="book-btn" data-next aria-label="{T("Next page")}">{icon("arrow")}</button>'
+          f'<span class="book-count" aria-live="polite">1 {T("of")} {n}</span></nav>')
+    return (f'<section class="book" data-book><div class="book-stage" tabindex="0" aria-label="{T("Flip the pages with the arrow keys")}">'
+            f'<div class="book-body">{"".join(leaves)}</div></div>{ctrl}</section><script src="/book.js"></script>')
 
 class Problem(Exception):
     def __init__(self,status,msg): self.status,self.msg=status,msg
@@ -254,6 +261,8 @@ class Cabinet:
         menu=''.join(f'<a href="{u}" aria-current="{("page" if u==section else "false")}">{t}</a>' for u,t in nav) if self.role else ''
         role_label={'student':T('Student'),'employer':T('Employer')}.get(self.kind(),T('Lecturer'))
         who=f'<small>{T("Higher School of Business, HSE University")}</small>'
+        if not self.role:
+            who+=link('/login',T('Log in'))
         if self.role:
             name=self.display_name()
             initials=''.join(w[0] for w in name.split()[:2])
