@@ -10,6 +10,7 @@ from starlette.responses import Response, RedirectResponse
 from starlette.datastructures import UploadFile
 from starlette.concurrency import run_in_threadpool
 import ai_review
+import accounts
 from i18n import t as _t, lang_of, LANGS, CONTENT_EN, LABELS_EN
 import contextvars
 CURRENT_LANG=contextvars.ContextVar('lang',default='en')
@@ -24,7 +25,8 @@ from urllib.parse import urlsplit, parse_qs, urlencode
 
 ROOT = Path(__file__).resolve().parent
 DB = os.environ.get('PASSPORT_DB', str(ROOT / 'passport.sqlite3'))
-ROLES = {'anna':'Анна Соколова', 'strategy':'Мария Волкова', 'finance':'Илья Орлов', 'employer':'Работодатель'}
+ROLES = {'anna':'Сарган Кефалев', 'strategy':'Ставрида Морская', 'finance':'Налим Угрюмов', 'employer':'Плотва Речкина'}
+DEMO_KIND = {'anna':'student', 'strategy':'lecturer', 'finance':'lecturer', 'employer':'employer'}
 from competencies import COURSES, SKILLS, TREE, seed_sql
 CATALOG_QUERY = """SELECT * FROM profiles p WHERE published=1 AND EXISTS
     (SELECT 1 FROM apps WHERE student=p.id AND status=?)"""
@@ -61,11 +63,12 @@ def init():
         CREATE TABLE IF NOT EXISTS files(id INTEGER PRIMARY KEY,app INTEGER,label TEXT,name TEXT,body BLOB);
         """)
         db.execute("create table if not exists ai_reports(app integer primary key, revision integer, report text)")
+        accounts.ensure_schema(db)
         if 'expires' not in {c[1] for c in db.execute('pragma table_info(sessions)')}:
             db.execute('alter table sessions add column expires integer default 0')
         if not db.execute('select 1 from profiles').fetchone():
-            db.executemany('insert into profiles values(?,?,?,?,?)', [('anna',ROLES['anna'],'Бакалавриат ВШБ','anna@example.org',0),('lev','Лев Миронов','Бакалавриат ВШБ','lev@example.org',1)])
-            db.execute("""insert into apps(student,skill,kind,project,format,teacher,status,wording,checked) values('lev',?,'Курсовая','Модель развития кофейни',?,'finance',?,?,?)""",('Финансовое моделирование',IND,OK,'Лев рассчитал денежный поток кофейни и определил порог безубыточности при росте аренды.','2026-05-18'))
+            db.executemany('insert into profiles values(?,?,?,?,?)', [('anna',ROLES['anna'],'Бакалавриат ВШБ','anna@example.org',0),('lev','Пескарь Гольянов','Бакалавриат ВШБ','lev@example.org',1)])
+            db.execute("""insert into apps(student,skill,kind,project,format,teacher,status,wording,checked) values('lev',?,'Курсовая','Модель развития кофейни',?,'finance',?,?,?)""",('Финансовое моделирование',IND,OK,'Пескарь рассчитал денежный поток кофейни и определил порог безубыточности при росте аренды.','2026-05-18'))
 
         db.execute('create table if not exists ai_jobs(app integer primary key, token text, started real)')
         seed_app=seed_sql(db)
@@ -182,35 +185,51 @@ def production():
 def credential(role):
     return os.getenv('PASSWORD_'+role.upper(), '' if production() else 'hackathon2026')
 
-def session_key(token, role):
-    scope = credential(role) if production() else 'local-demo'
+def session_key(token, role, scope=None):
+    if scope is None:
+        scope = credential(role) if production() else 'local-demo'
     return hashlib.sha256(f'{scope}:{token}'.encode()).hexdigest()
+
+def account_scope(db, role):
+    row = db.execute('select password_hash from accounts where id=?', (role,)).fetchone()
+    return row['password_hash'] if row else None
 
 class Cabinet:
     def __init__(self, request):
         self.token=request.cookies.get('sid','')
         self.role=None
+        self.account_kind=None
+        self.db_name=None
         self.path=request.url.path
         self.q=request.query_params
         self.files={}
         self.fields={}
         self.lang=lang_of(request.cookies.get('lang'))
     def T(self,key,*args): return _t(key,self.lang,*args)
+    def display_name(self):
+        if self.role in ROLES: return ROLES[self.role]
+        row=self.db_name
+        return row or ''
+    def kind(self):
+        if self.role in DEMO_KIND: return DEMO_KIND[self.role]
+        if self.role and self.role.startswith('u_'): return self.account_kind
+        return None
 
     def sendbody(self,code,body,ctype='text/html; charset=utf-8',headers=()):
         return Response(body,code,headers={'Content-Type':ctype,'Cache-Control':'no-store','X-Content-Type-Options':'nosniff',**dict(headers)})
     def page(self,title,body,status=200):
         T=self.T
-        nav={'anna':[('/',T('My passport')),('/apps',T('My applications'))],'employer':[('/',T('Student catalogue'))]}.get(self.role,[('/',T('My reviews'))])
-        section='/apps' if self.role=='anna' and (self.path in ('/apps','/new') or self.path.startswith('/app/')) else '/'
+        nav={'student':[('/',T('My passport')),('/apps',T('My applications'))],'employer':[('/',T('Student catalogue'))]}.get(self.kind(),[('/',T('My reviews'))])
+        section='/apps' if self.kind()=='student' and (self.path in ('/apps','/new') or self.path.startswith('/app/')) else '/'
         nav=nav+[('/skills',T('Competency tree'))]
         if self.path=='/skills': section='/skills'
         menu=''.join(f'<a href="{u}" aria-current="{("page" if u==section else "false")}">{t}</a>' for u,t in nav) if self.role else ''
-        role_label={'anna':T('Student'),'employer':T('Employer')}.get(self.role,T('Lecturer'))
+        role_label={'student':T('Student'),'employer':T('Employer')}.get(self.kind(),T('Lecturer'))
         who=f'<small>{T("Higher School of Business · HSE University")}</small>'
         if self.role:
-            initials=''.join(w[0] for w in ROLES[self.role].split()[:2])
-            who=f'<span class="av">{e(initials)}</span><div>{e(ROLES[self.role])}<small>{role_label}</small></div>'+form('/logout',button(T('Log out'),'exit','quiet'))
+            name=self.display_name()
+            initials=''.join(w[0] for w in name.split()[:2])
+            who=f'<span class="av">{e(initials)}</span><div>{e(name)}<small>{role_label}</small></div>'+form('/logout',button(T('Log out'),'exit','quiet'))
         lang_switch=('<nav class="lang" aria-label="'+T('Language')+'">'
             +''.join(f'<a href="/lang?set={code}&amp;next={e(self.path)}" hreflang="{code}" lang="{code}" aria-current="{"true" if code==self.lang else "false"}">{label}</a>' for code,label in [('en','EN'),('ru','RU')])
             +'</nav>')
@@ -221,21 +240,42 @@ class Cabinet:
         return self.page(self.T('Passport of Competencies'),'<div class="landing">'+login_book(cta,self.lang)+'</div>')
     def login_page(self,role=None,error=False):
         T=self.T
-        accounts={'anna':(T('Student'),T('Anna Sokolova · Bachelor, HSE Business School')),
-                  'strategy':(T('Lecturer'),T('Maria Volkova · Strategy')),
-                  'finance':(T('Lecturer'),T('Ilya Orlov · Finance and SQL')),
-                  'employer':(T('Employer'),T('Catalogue of published passports'))}
-        if role and role not in accounts: raise Problem(400,T('Unknown role'))
-        picks=''.join(f'<label class="role-pick"><input type="radio" name="role" value="{key}"{" checked" if key==role else ""} required><i class="role-icon">{icon("student" if key=="anna" else "briefcase" if key=="employer" else "teacher")}</i><span class="rp-text"><strong>{label}</strong><small>{desc}</small></span></label>'
-                      for key,(label,desc) in accounts.items())
         notice=f'<p role="alert">{T("Wrong password. Try again.")}</p>' if error else ''
-        fields=f'<fieldset class="role-picks"><legend>{T("Cabinet")}</legend>{picks}</fieldset><label>{T("Password")}<input type="password" name="password" autocomplete="current-password" required></label>'+notice+button(T('Log in'),'arrow')
-        demo_names={'anna':T('Anna · student'),'strategy':T('Maria · strategy'),'finance':T('Ilya · finance and SQL'),'employer':T('Employer')}
-        chips=''.join(f'<a class="demo-chip" href="/login?role={key}">{e(name)}</a>' for key,name in demo_names.items())
-        note='' if production() else f'<p class="demo-note">{T("Pilot password for all cabinets:")} <code>hackathon2026</code></p>'
-        panel=(f'<h2>{T("Sign in to DegreeOS")}</h2><p class="sub">{T("Choose a cabinet and enter the password.")}</p>'+form('/login',fields)
-               +f'<div class="demo"><p class="demo-title">{T("Demo cabinets")}</p><nav class="demo-list" aria-label="{T("Demo cabinets")}">'+chips+'</nav>'+note+'</div>')
+        if role and role not in DEMO_KIND: raise Problem(400,T('Unknown role'))
+        if role:
+            name=ROLES[role]
+            fields=(f'<input type="hidden" name="role" value="{role}">'
+                    f'<p class="demo-picked"><b>{e(name)}</b></p>'
+                    f'<label>{T("Password")}<input type="password" name="password" autocomplete="current-password" required></label>'
+                    +notice+button(T('Log in'),'arrow'))
+            panel=(f'<h2>{T("Demo cabinet")}</h2><p class="sub">{T("Pilot password for all cabinets:")} <code>hackathon2026</code></p>'
+                   +form('/login',fields)+f'<p><a href="/login">{T("Back to sign in")}</a></p>')
+        else:
+            fields=(f'<label>{T("Email")}<input type="email" name="email" autocomplete="email" required></label>'
+                    f'<label>{T("Password")}<input type="password" name="password" autocomplete="current-password" required></label>'
+                    +notice+button(T('Log in'),'arrow'))
+            chips=''.join(f'<a class="demo-chip" href="/login?role={key}">{e(ROLES[key])} · {e(T(label))}</a>' for key,label in [
+                ('anna',T('Student')),('strategy',T('Lecturer')),('finance',T('Lecturer')),('employer',T('Employer'))])
+            note='' if production() else f'<p class="demo-note">{T("Pilot password for all cabinets:")} <code>hackathon2026</code></p>'
+            panel=(f'<h2>{T("Sign in to DegreeOS")}</h2><p class="sub">{T("Sign in with your email and password.")}</p>'
+                   +form('/login',fields)
+                   +f'<p class="sub"><a href="/register">{T("Create an account")}</a></p>'
+                   +f'<div class="demo"><p class="demo-title">{T("Demo cabinets")}</p><nav class="demo-list" aria-label="{T("Demo cabinets")}">'+chips+'</nav>'+note+'</div>')
         return self.page(T('Sign in'),'<div class="login">'+login_book('',self.lang)+'<section>'+panel+'</section></div>',403 if error else 200)
+    def register_page(self,error=''):
+        T=self.T
+        kinds=[('student',T('Student')),('lecturer',T('Lecturer')),('employer',T('Employer'))]
+        picks=''.join(f'<label class="role-pick"><input type="radio" name="kind" value="{key}" required><i class="role-icon">{icon("student" if key=="student" else "briefcase" if key=="employer" else "teacher")}</i><span class="rp-text"><strong>{label}</strong></span></label>' for key,label in kinds)
+        notice=f'<p role="alert">{e(T(error))}</p>' if error else ''
+        fields=(f'<label>{T("Full name")}<input name="name" autocomplete="name" required></label>'
+                f'<label>{T("Email")}<input type="email" name="email" autocomplete="email" required></label>'
+                f'<fieldset class="role-picks"><legend>{T("Role")}</legend>{picks}</fieldset>'
+                f'<label>{T("Password")}<input type="password" name="password" autocomplete="new-password" minlength="8" required></label>'
+                f'<label>{T("Repeat password")}<input type="password" name="confirm" autocomplete="new-password" minlength="8" required></label>'
+                +notice+button(T('Create account'),'arrow'))
+        panel=(f'<h2>{T("Create an account")}</h2><p class="sub">{T("Sign up with your own email. Demo cabinets are listed on the sign-in page.")}</p>'
+               +form('/register',fields)+f'<p><a href="/login">{T("Back to sign in")}</a></p>')
+        return self.page(T('Create an account'),'<div class="login">'+login_book('',self.lang)+'<section>'+panel+'</section></div>')
     def val(self,k,required=True):
         s=self.fields.get(k,'').strip()
         if required and not s: raise Problem(400,'Заполните обязательные поля')
@@ -250,27 +290,49 @@ class Cabinet:
                 name,body=self.files[key]
                 if not body: raise Problem(400,'Приложенный файл пуст')
                 db.execute('insert into files(app,label,name,body) values(?,?,?,?)',(i,label,name,body))
+    def _start_session(self,db,role,scope=None):
+        token=secrets.token_urlsafe(32)
+        db.execute('delete from sessions where token=?',(self._session_sig() if self.role else '',))
+        db.execute('delete from sessions where expires<=?',(time.time(),))
+        db.execute('insert into sessions(token,role,expires) values(?,?,?)',(session_key(token,role,scope),role,int(time.time())+43200))
+        return '/',token
+    def _session_sig(self):
+        scope=None if self.role in ROLES else account_scope(self._db,self.role)
+        return session_key(self.token,self.role,scope)
     def change(self,db,path):
         v=self.val
+        self._db=db
         if path=='/login':
+            email=v('email',False)
+            if email:
+                row=accounts.authenticate(db,email,v('password',False))
+                if not row: raise Problem(403,self.T('Wrong password. Try again.'))
+                return self._start_session(db,row['id'],row['password_hash'])
             role=v('role')
             if role not in ROLES: raise Problem(400,self.T('Unknown role'))
             if not secrets.compare_digest(v('password',False).encode(),credential(role).encode()):
                 raise Problem(403,self.T('Wrong password. Try again.'))
-            token=secrets.token_urlsafe(32)
-            db.execute('delete from sessions where token=?',(session_key(self.token,self.role) if self.role else '',))
-            db.execute('delete from sessions where expires<=?',(time.time(),))
-            db.execute('insert into sessions(token,role,expires) values(?,?,?)',(session_key(token,role),role,int(time.time())+43200))
-            return '/',token
+            return self._start_session(db,role)
+        if path=='/register':
+            name,email,kind=v('name',False),v('email',False),v('kind',False)
+            password,confirm=v('password',False),v('confirm',False)
+            error=accounts.validate(name,email,kind,password,confirm)
+            if error: raise Problem(400,error)
+            if accounts.find_by_email(db,email): raise Problem(400,'An account with this email already exists')
+            account_id=accounts.register(db,name,email,kind,password)
+            if kind=='student':
+                db.execute('insert into profiles values(?,?,?,?,?)',(account_id,name.strip(),self.T('Study programme'),email.strip().lower(),0))
+            row=db.execute('select password_hash from accounts where id=?',(account_id,)).fetchone()
+            return self._start_session(db,account_id,row['password_hash'])
         if path=='/logout':
-            db.execute('delete from sessions where token=?',(session_key(self.token,self.role) if self.role else '',))
+            db.execute('delete from sessions where token=?',(self._session_sig() if self.role else '',))
             return '/','expired'
-        if path=='/settings' and self.role=='anna':
+        if path=='/settings' and self.kind()=='student':
             email=v('email')
             if not re.fullmatch(r'[^\s@?#&]+@[^\s@?#&]+\.[^\s@?#&]+',email): raise Problem(400,self.T('Check the email'))
             db.execute('update profiles set email=?,published=? where id=?',(email,int('published' in self.fields),self.role))
             return ('/',)
-        if path=='/new' and self.role=='anna':
+        if path=='/new' and self.kind()=='student':
             kind,skill,fmt=v('kind'),v('skill'),v('format')
             course=v('course',False)
             direction=v('direction',False)
@@ -327,6 +389,7 @@ class Cabinet:
             return self.sendbody(200,(ROOT/path[1:]).read_bytes(),'text/css' if path.endswith('css') else 'text/javascript; charset=utf-8')
         if not self.role:
             if path=='/login': return self.login_page(self.q.get('role'))
+            if path=='/register': return self.register_page()
             if path!='/': raise Problem(403,self.T('Log in to a demo cabinet'))
             return self.landing_page()
         if path=='/skills':
@@ -334,26 +397,26 @@ class Cabinet:
             for direction,skills in TREE.items():
                 entries=''
                 for name,(criterion,_) in skills.items():
-                    choose=link('/new?'+urlencode({'skill':name}),self.T('Apply')) if self.role=='anna' else ''
+                    choose=link('/new?'+urlencode({'skill':name}),self.T('Apply')) if self.kind()=='student' else ''
                     entries+=f'<li><h3>{e(C(name,self.lang))}</h3><p>{e(C(criterion,self.lang))}</p>{choose}</li>'
                 branches+=f'<details class="branch"><summary>{e(C(direction,self.lang))} · {len(skills)}</summary><ul>{entries}</ul></details>'
             return self.page(self.T('Competency tree'),intro(self.T('Competency tree'),self.T('Choose a direction to see its skills and review criteria.'))+branches)
-        if path=='/' and self.role=='anna':
+        if path=='/' and self.kind()=='student':
             p=db.execute('select * from profiles where id=?',(self.role,)).fetchone()
             settings=field(self.T('Contact email'),'email','email',value=p['email'])+f'<label><input type=checkbox name=published {"checked" if p["published"] else ""}> {self.T("Show my passport to employers")}</label>'+button(self.T('Save settings'),'save','secondary')
             counts={row['status']:row['total'] for row in db.execute('select status,count(*) total from apps where student=? group by status',(self.role,))}
             progress='<div class="progress">'+''.join(f'<div><b>{n}</b><span>{label}</span></div>' for n,label in [
                 (counts.get(OK,0),self.T('Confirmed')),(counts.get(PENDING,0)+counts.get(WAIT,0),self.T('Pending review')),(counts.get(RETURNED,0),self.T('Needs clarification'))])+'</div>'
             return self.page(self.T('My passport'),'<div class="titlebar">'+intro(self.T('My passport'))+link('/new',self.T('Confirm a skill'))+'</div>'+progress+student_path(db,self.role,self.lang)+passport(db,p,'<article><h2>'+self.T('Publishing')+'</h2>'+form('/settings',settings)+'</article>',self.lang))
-        if path=='/new' and self.role=='anna': return self.page(self.T('Confirm a skill'),new_form(self.q.get('skill',''),self.lang))
-        if (path=='/apps' and self.role=='anna') or (path=='/' and self.role in ['strategy','finance']):
-            student=self.role=='anna'
+        if path=='/new' and self.kind()=='student': return self.page(self.T('Confirm a skill'),new_form(self.q.get('skill',''),self.lang))
+        if (path=='/apps' and self.kind()=='student') or (path=='/' and self.kind()=='lecturer'):
+            student=self.kind()=='student'
             title=self.T('My applications') if student else self.T('My reviews')
             col='student' if student else 'teacher'
             rows=db.execute('select * from apps where '+col+'=? order by id desc',(self.role,)).fetchall()
             cards=''.join(f'<a class="row" href="/app/{a["id"]}">{badge(a["status"],self.lang)}<h2>{e(a["skill"])}</h2>{e(a["project"])} · {e(a["format"])} →</a>' for a in rows)
             return self.page(title,intro(title)+(link('/new',self.T('Confirm a skill')) if student else '')+('' if student else review_queue(db,self.role,self.lang))+(cards or '<article>'+self.T('No applications yet.')+'</article>'))
-        if self.role=='employer' and (path=='/' or path.startswith('/passport/')):
+        if self.kind()=='employer' and (path=='/' or path.startswith('/passport/')):
             sql=CATALOG_QUERY
             if path!='/':
                 p=db.execute(sql+' and id=?',(OK,path.split('/')[-1])).fetchone()
@@ -553,9 +616,15 @@ def dispatch(request,cabinet,tasks):
         with connect() as db:
             if request.method=='POST': db.execute('begin immediate')
             if cabinet.token:
-                for role in ROLES:
-                    if db.execute('select 1 from sessions where token=? and role=? and expires>?',(session_key(cabinet.token,role),role,time.time())).fetchone():
+                for role in list(ROLES)+[r[0] for r in db.execute('select id from accounts')]:
+                    scope=None if role in ROLES else account_scope(db,role)
+                    if scope is None and role not in ROLES: continue
+                    if db.execute('select 1 from sessions where token=? and role=? and expires>?',(session_key(cabinet.token,role,scope),role,time.time())).fetchone():
                         cabinet.role=role
+                        if role not in ROLES:
+                            acc=db.execute('select kind,name from accounts where id=?',(role,)).fetchone()
+                            cabinet.account_kind=acc['kind']
+                            cabinet.db_name=acc['name']
                         break
             if request.method=='GET': return cabinet.show(db,path)
             if path.endswith('/analyze'):
@@ -587,7 +656,9 @@ def dispatch(request,cabinet,tasks):
         if request.headers.get('x-degreeos-form')=='1':
             return Response(ex.msg,status_code=ex.status,media_type='text/plain')
         if path=='/login' and ex.status==403:
-            return cabinet.login_page(cabinet.val('role'),error=True)
+            return cabinet.login_page(cabinet.fields.get('role') or None,error=True)
+        if path=='/register' and ex.status==400:
+            return cabinet.register_page(ex.msg)
         return cabinet.page('Сообщение',intro(e(ex.msg))+link('/','В кабинет'),ex.status)
 
 def read_page(request:Request):
@@ -608,9 +679,9 @@ async def submit(request:Request, background_tasks:BackgroundTasks):
             else: cabinet.fields[key]=value
     return await run_in_threadpool(dispatch,request,cabinet,background_tasks)
 
-for path in ['/lang','/','/login','/skills','/apps','/new','/app/{app_id:int}','/file/{file_id:int}','/passport/{student}','/style.css','/form.js','/controls.js','/book.js']:
+for path in ['/lang','/','/login','/register','/skills','/apps','/new','/app/{app_id:int}','/file/{file_id:int}','/passport/{student}','/style.css','/form.js','/controls.js','/book.js']:
     app.add_api_route(path,read_page,methods=['GET'])
-for path in ['/login','/logout','/settings','/new','/app/{app_id:int}/{action}']:
+for path in ['/login','/register','/logout','/settings','/new','/app/{app_id:int}/{action}']:
     app.add_api_route(path,submit,methods=['POST'])
 
 if __name__=='__main__':

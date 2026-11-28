@@ -73,3 +73,21 @@ class DeployTests(unittest.TestCase):
             self.assertEqual(path.read_text(),original)
 
 if __name__=='__main__': unittest.main()
+
+class DockerContextTests(unittest.TestCase):
+    def test_every_imported_module_is_copied_into_image(self):
+        import re
+        root = Path(__file__).parent
+        dockerfile = (root / 'Dockerfile').read_text(encoding='utf-8')
+        copied = set(re.findall(r'\S+\.py', ' '.join(
+            line for line in dockerfile.splitlines() if line.startswith('COPY'))))
+        imported = set()
+        for name in ('server.py', 'ai_review.py', 'accounts.py', 'i18n.py', 'competencies.py', 'sql_status.py', 'migrate_i18n.py'):
+            text = (root / name).read_text(encoding='utf-8')
+            for module in re.findall(r'^(?:from|import)\s+([a-z_][a-z0-9_]*)', text, flags=re.M):
+                if (root / f'{module}.py').exists():
+                    imported.add(f'{module}.py')
+        self.assertEqual(imported - copied - {'migrate_i18n.py', 'sql_status.py'}, set())
+        ignore = [line.strip() for line in (root / '.dockerignore').read_text(encoding='utf-8').splitlines() if line.strip()]
+        for module in copied:
+            self.assertIn(f'!{module}', ignore, f'{module} is excluded by .dockerignore')

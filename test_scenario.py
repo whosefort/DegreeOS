@@ -28,9 +28,9 @@ class Scenario(unittest.TestCase):
             settings=dict(email='anna@example.org',published='on')
             request('anna','/settings',settings,status=303)
             skill='Конкурентный анализ'
-            catalog='/?'+urlencode(dict(name='анна',skill=skill))
+            catalog='/?'+urlencode(dict(name='сарган',skill=skill))
             data=dict(skill=skill,kind='Кейс-чемпионат',project='Выход на новый рынок',period='май 2026',format=server.TEAM,claim='Выбрала конкурентов и сравнила тарифы',others='Коллеги оценили спрос',fragment='Слайды 5–7')
-            app=request('anna','/new',data,{'work':('slides.txt','Слайд 5 · Таблица сравнения тарифов'),'participation':('certificate.txt','Анна · финалист')},303)
+            app=request('anna','/new',data,{'work':('slides.txt','Слайд 5 · Таблица сравнения тарифов'),'participation':('certificate.txt','Сарган · финалист')},303)
             self.assertNotIn('Open passport',request('employer',catalog))
             import re
             work_url=re.search(r'href="(/file/\d+)"',request('strategy',app)).group(1)
@@ -42,7 +42,7 @@ class Scenario(unittest.TestCase):
             self.assertIn(question,request('anna',app))
             request('anna',app+'/reply',dict(reply='Выбрала компании с тем же сегментом клиентов'),{'extra':('history.txt','История правок Анны')},303)
             self.assertIn('history.txt',request('strategy',app))
-            wording='Анна сравнила тарифы пяти конкурентов и предложила изменить стартовый пакет.'
+            wording='Сарган сравнил тарифы пяти конкурентов и предложил изменить стартовый пакет.'
             request('strategy',app+'/approve',dict(basis='Сверены автор и история изменений',wording=wording),status=303)
             self.assertIn('Open passport',request('employer',catalog))
             page=request('employer','/passport/anna')
@@ -84,7 +84,7 @@ class Scenario(unittest.TestCase):
         with TestClient(server.app,follow_redirects=False) as client:
             client.post('/login',data={'role':'anna','password':'hackathon2026'})
             page=client.get(app).text
-            for value in (server.NO,'Нет шкалы','Илья Орлов'): self.assertIn(value,page)
+            for value in (server.NO,'Нет шкалы',server.ROLES['finance']): self.assertIn(value,page)
             self.assertEqual(client.post(app+'/reply',data={'reply':'пояснение'}).status_code,409)
             client.post('/logout')
             self.assertEqual(client.get(app).status_code,403)
@@ -133,10 +133,11 @@ class Scenario(unittest.TestCase):
             self.assertIn('href="/login?role='+role+'"',client.get('/login').text)
             selected=client.get('/login',params={'role':role})
             self.assertEqual(selected.text.count('type="password"'),1)
-            self.assertRegex(selected.text,r'value="'+role+'" checked required')
+            self.assertIn('name="role" value="'+role+'"',selected.text)
+            self.assertIn(server.ROLES[role],selected.text)
             self.assertNotIn('sid',client.cookies)
         wrong=client.post('/login',data={'role':'finance','password':'wrong'})
-        self.assertIn('Ilya Orlov',wrong.text)
+        self.assertIn(server.ROLES['finance'],wrong.text)
         self.assertNotIn('sid',client.cookies)
         self.assertEqual(client.post('/login',data={'role':'strategy'}).status_code,403)
         response=client.post('/login',data={'role':'anna','password':settings['PASSWORD_ANNA']})

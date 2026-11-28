@@ -47,7 +47,7 @@ def seed_sql(db):
     db.execute('create table if not exists seeded_cases(name text primary key, app integer not null)')
     row=db.execute("select app from seeded_cases where name='anna-sql-v1'").fetchone()
     if row: return row[0]
-    wording='Анна сгруппировала оплаченные заказы по каналам и сверила количество и выручку на четырёх контрольных строках.'
+    wording='Сарган сгруппировал оплаченные заказы по каналам и сверил количество и выручку на четырёх контрольных строках.'
     fragment='orders.sql: WHERE, GROUP BY и контрольная выборка VALUES; вывод — в проверка.txt.'
     app=db.execute("""insert into apps(student,skill,kind,project,period,format,claim,others,fragment,url,teacher,status,basis,wording,checked)
         values('anna','SQL','Предмет ВШБ','Выручка по каналам','май 2026','Индивидуальная работа',?,'',?,'','finance','Подтверждено',?,?,'2026-05-18')""",
