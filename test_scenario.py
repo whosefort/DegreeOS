@@ -43,10 +43,10 @@ class Scenario(unittest.TestCase):
             request('anna',app+'/reply',dict(reply='Выбрала компании с тем же сегментом клиентов'),{'extra':('history.txt','История правок Анны')},303)
             self.assertIn('history.txt',request('strategy',app))
             wording='Марина сравнила тарифы пяти конкурентов и предложила изменить стартовый пакет.'
-            request('strategy',app+'/approve',dict(basis='Сверены автор и история изменений',wording=wording),status=303)
+            request('strategy',app+'/approve',dict(basis='Сверены автор и история изменений',wording=wording,level='2'),status=303)
             self.assertIn('Open passport',request('employer',catalog))
             page=request('employer','/passport/anna')
-            for s in [wording,'mailto:anna@example.org']: self.assertIn(s,page)
+            for s in [wording,'mailto:anna@example.org','Intermediate']: self.assertIn(s,page)
             for s in [question,'history.txt','Сверены автор']: self.assertNotIn(s,page)
             request('employer',app,status=403)
             request('employer','/file/3',status=403)
@@ -77,8 +77,9 @@ class Scenario(unittest.TestCase):
         with patch.dict(server.SKILLS,{skill:(criterion,['finance'])}), TestClient(server.app,follow_redirects=False) as client:
             client.post('/login',data={'role':'finance','password':'hackathon2026'})
             self.assertIn(server.PENDING,client.get(app).text)
-            for action,fields in [('ask',{'question':''}),('approve',{'basis':'проверка','wording':''}),('reject',{'reason':''})]:
+            for action,fields in [('ask',{'question':''}),('approve',{'basis':'проверка','wording':'','level':'2'}),('reject',{'reason':''})]:
                 self.assertEqual(client.post(app+'/'+action,data=fields).status_code,400)
+            self.assertEqual(client.post(app+'/approve',data={'wording':'итог','basis':'заметка'}).status_code,400)
             self.assertEqual(client.post(app+'/reject',data={'reason':'Нет шкалы'}).status_code,303)
             self.assertEqual(client.post(app+'/approve',data={'wording':'итог','basis':'заметка'}).status_code,409)
         with TestClient(server.app,follow_redirects=False) as client:
@@ -143,7 +144,7 @@ class Scenario(unittest.TestCase):
         response=client.post('/login',data={'role':'anna','password':settings['PASSWORD_ANNA']})
         self.assertIn('Secure',response.headers['set-cookie'])
         data=dict(skill='Конкурентный анализ',kind='Хакатон',format=server.IND,project='Тарифы',period='май',claim='Сравнила тарифы',fragment='таблица',url='https://example.org/work')
-        assessment=dict(rating='Частично',criteria='Сравнение тарифов',authorship='Со слов студента',reason='Нет истории',recommendation='Проверить автора',question='')
+        assessment=dict(rating='Частично',level=2,criteria='Сравнение тарифов',authorship='Со слов студента',reason='Нет истории',recommendation='Проверить автора',question='')
         calls=[]
         def respond(request):
             calls.append(request)
@@ -169,11 +170,67 @@ class Scenario(unittest.TestCase):
             self.assertEqual(client.post(manual).status_code,303)
             self.assertEqual(len(calls),before+1)
         with patch.object(httpx.HTTPTransport,'handle_request',side_effect=timeout):
-            self.assertEqual(client.post(manual).status_code,502)
+            self.assertEqual(client.post(manual).status_code,303)
         self.assertIn('Response ID: test',client.get(first.headers['location']).text)
-        self.assertIn('Demo example',client.get(second.headers['location']).text)
+        self.assertIn('could not be completed',client.get(second.headers['location']).text)
         for role in ['anna','finance','employer']:
             client.post('/login',data={'role':role,'password':'hackathon2026'})
             self.assertEqual(client.post(manual).status_code,403)
+
+class AiFormatTests(unittest.TestCase):
+    def test_accepts_fenced_json_and_requires_level(self):
+        import json as _json
+        import ai_review
+        data={'rating':'Убедительно','level':3,'criteria':'c','authorship':'a','reason':'r','recommendation':'rec','question':''}
+        fenced='Вот результат:\n```json\n'+_json.dumps(data,ensure_ascii=False)+'\n```'
+        self.assertEqual(ai_review.extract_json(fenced)['level'],3)
+        self.assertEqual(ai_review.validate(data)['level'],3)
+        with self.assertRaises(ai_review.ReviewError) as ctx:
+            ai_review.validate({k:v for k,v in data.items() if k!='level'})
+        self.assertIn('level',ctx.exception.missing)
+        with self.assertRaises(ai_review.ReviewError):
+            ai_review.extract_json('no json here')
+
+    def test_local_assessment_reads_demo_materials(self):
+        import ai_review
+        report=ai_review.local_assessment(
+            {'claim':'Описала действие и решение подробно, проверила результат на двух наборах данных.'},
+            'Критерий',
+            [{'label':'Work result','name':'proof.txt','excerpt':'проверка результата на данных'.encode()}])
+        self.assertIn(report['level'],(1,2,3))
+        self.assertEqual(report['rating'],'Убедительно')
+        self.assertIn('Локальная проверка',report['source'])
+
+
+class LevelAndGroupingTests(unittest.TestCase):
+    def test_analyze_demo_app_and_level_in_passport(self):
+        folder=self.enterContext(tempfile.TemporaryDirectory())
+        self.enterContext(patch.object(server,'DB',str(Path(folder)/'db')))
+        with TestClient(server.app) as client:
+            server.init()
+            with server.connect() as db:
+                app=db.execute('select id from apps where status=? and teacher=? limit 1',(server.PENDING,'finance')).fetchone()[0]
+            client.post('/login',data={'role':'finance','password':'hackathon2026'})
+            page=client.get(f'/app/{app}').text
+            self.assertIn('name=level',page)
+            self.assertIn('AI suggests:',page)
+            result=client.post(f'/app/{app}/analyze')
+            self.assertEqual(result.status_code,200)
+            self.assertIn('/app/'+str(app),str(result.url))
+            refreshed=client.get(f'/app/{app}').text
+            self.assertIn('AI suggests level',refreshed)
+            self.assertNotIn('could not be completed',refreshed)
+            with server.connect() as db:
+                row=db.execute('select report from ai_reports where app=?',(app,)).fetchone()
+            self.assertIn('"level"',row['report'])
+
+    def test_student_list_groups_by_skill(self):
+        folder=self.enterContext(tempfile.TemporaryDirectory())
+        self.enterContext(patch.object(server,'DB',str(Path(folder)/'db')))
+        with TestClient(server.app) as client:
+            server.init()
+            client.post('/login',data={'role':'anna','password':'hackathon2026'})
+            page=client.get('/apps').text
+            self.assertIn('class="app-group"',page)
 
 if __name__=='__main__': unittest.main()

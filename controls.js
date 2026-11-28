@@ -7,6 +7,8 @@ const UI = {
     failed: 'Could not submit the form. Check the data you entered.',
     done: 'Review ready. The model response is saved.',
     noReply: 'No response from the server. Check your connection and the state of the application.',
+    missing: 'Fill in the highlighted fields:',
+    section: 'section',
   },
   ru: {
     show: 'Показать пароль', hide: 'Скрыть пароль', removeFile: 'Убрать файл',
@@ -15,12 +17,16 @@ const UI = {
     failed: 'Не удалось отправить форму. Проверьте введённые данные.',
     done: 'Разбор готов. Ответ модели сохранён.',
     noReply: 'Ответ сервера не получен. Проверьте соединение и состояние заявки.',
+    missing: 'Заполните выделенные поля:',
+    section: 'раздел',
   },
 };
 const L = UI[document.documentElement.lang] || UI.en;
 for (const form of document.forms) {
   const fields = form.elements;
   if (form.method !== 'post') continue;
+  // The AI review posts normally: the server redirects to #analysis, which scrolls there.
+  if (form.action.endsWith('/analyze')) continue;
   const password = fields.namedItem('password');
   if (password) {
     const toggle = document.createElement('button');
@@ -67,19 +73,33 @@ for (const form of document.forms) {
     event.preventDefault();
     if (form.getAttribute('aria-busy') === 'true') return;
     check();
-    if (!form.reportValidity()) return;
-    const isAI = form.action.endsWith('/analyze');
+    const invalid = [...form.querySelectorAll('input,select,textarea')]
+      .filter(el => el.willValidate && !el.checkValidity());
+    for (const el of form.querySelectorAll('[aria-invalid=true]')) el.removeAttribute('aria-invalid');
     let status = form.querySelector('[role=status]');
     if (!status) {
       status = document.createElement('p');
       status.setAttribute('role','status');
       form.append(status);
     }
+    if (invalid.length) {
+      for (const el of invalid) el.setAttribute('aria-invalid','true');
+      const first = invalid[0];
+      const field = first.closest('fieldset') || first.closest('label') || first;
+      const title = (field.querySelector('legend') || field.querySelector('label') || field).textContent.trim().split('\n')[0];
+      status.textContent = L.missing + ' ' + [...new Set(invalid.map(el => {
+        const box = el.closest('label') || el;
+        return box.textContent.trim().split('\n')[0] || L.section;
+      }))].join(', ');
+      field.scrollIntoView({behavior: 'smooth', block: 'center'});
+      first.focus({preventScroll: true});
+      return;
+    }
     const data = new FormData(form);
     const submit = event.submitter;
     if (submit) submit.disabled = true;
     form.setAttribute('aria-busy','true');
-    status.textContent = isAI ? L.reviewing : L.sending;
+    status.textContent = L.sending;
     try {
       const response = await fetch(form.action,{method:'POST',body:data,headers:{'X-DegreeOS-Form':'1'}});
       if (!response.ok) {
@@ -89,15 +109,7 @@ for (const form of document.forms) {
         return;
       }
       if (!response.redirected) throw Error('redirect');
-      if (!isAI) {location.assign(response.url);return;}
-      const page = new DOMParser().parseFromString(await response.text(),'text/html');
-      const report = page.querySelector('#analysis details');
-      if (!report) throw Error('report');
-      report.open = true;
-      const section = form.closest('#analysis');
-      section.querySelector('details')?.remove();
-      section.append(report);
-      status.textContent = L.done;
+      location.assign(response.url);
     } catch {
       status.textContent = L.noReply;
     } finally {

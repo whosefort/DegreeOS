@@ -42,6 +42,8 @@ TYPES = ['Предмет ВШБ','Курсовая','Хакатон','Кейс-�
 TEAM = 'Командная работа'
 IND = 'Индивидуальная работа'
 PENDING, RETURNED, OK, NO, WAIT = 'На проверке','Нужно уточнение','Подтверждено','Отклонено','Ожидает эксперта'
+LEVELS={1:'Beginner',2:'Intermediate',3:'Advanced'}
+LEVEL_RU={1:'Начальный',2:'Средний',3:'Сильный'}
 
 @contextmanager
 def connect():
@@ -66,9 +68,13 @@ def init():
         accounts.ensure_schema(db)
         if 'expires' not in {c[1] for c in db.execute('pragma table_info(sessions)')}:
             db.execute('alter table sessions add column expires integer default 0')
+        if 'level' not in {c[1] for c in db.execute('pragma table_info(apps)')}:
+            db.execute('alter table apps add column level integer')
+        if 'error' not in {c[1] for c in db.execute('pragma table_info(ai_reports)')}:
+            db.execute('alter table ai_reports add column error text')
         if not db.execute('select 1 from profiles').fetchone():
             db.executemany('insert into profiles values(?,?,?,?,?)', [('anna',ROLES['anna'],'Бакалавриат ВШБ','anna@example.org',0),('lev','Глеб Фомин','Бакалавриат ВШБ','lev@example.org',1)])
-            db.execute("""insert into apps(student,skill,kind,project,format,teacher,status,wording,checked) values('lev',?,'Курсовая','Модель развития кофейни',?,'finance',?,?,?)""",('Финансовое моделирование',IND,OK,'Глеб рассчитал денежный поток кофейни и определил порог безубыточности при росте аренды.','2026-05-18'))
+            db.execute("""insert into apps(student,skill,kind,project,format,teacher,status,wording,checked,level) values('lev',?,'Курсовая','Модель развития кофейни',?,'finance',?,?,?,2)""",('Финансовое моделирование',IND,OK,'Глеб рассчитал денежный поток кофейни и определил порог безубыточности при росте аренды.','2026-05-18'))
 
         db.execute('create table if not exists ai_jobs(app integer primary key, token text, started real)')
         seed_app=seed_sql(db)
@@ -124,13 +130,21 @@ def link(url,label):
     return f'<a class="button action {variant}" href="{e(url)}">{icon(symbol)}{label}</a>'
 
 STATUS_EN={PENDING:'Pending review',RETURNED:'Needs clarification',OK:'Confirmed',NO:'Rejected',WAIT:'Waiting for expert'}
+def level_label(value,lang='en'):
+    if value not in LEVELS: return ''
+    return LEVELS[value] if lang=='en' else LEVEL_RU[value]
+def level_badge(value,lang='en'):
+    return f'<span class="badge level">{e(level_label(value,lang))}</span>' if value in LEVELS else ''
 def badge(s,lang='en'): return f'<span class="badge" data-state="{e(s)}">{e(STATUS_EN.get(s,s) if lang=="en" else s)}</span>'
 def upload(label,name): return field(label,name,'file',False)
 def intro(title,sub=''): return f'<h1>{title}</h1><p class="sub">{sub}</p>'
 def passport(db,p,sidebar='',lang='en'):
     T=lambda key,*a: _t(key,lang,*a)
-    rows=db.execute('select skill,project,kind,format,checked,teacher,wording from apps where student=? and status=? order by skill,checked desc,id desc',(p['id'],OK)).fetchall()
+    rows=db.execute('select skill,project,kind,format,checked,teacher,wording,level from apps where student=? and status=? order by skill,checked desc,id desc',(p['id'],OK)).fetchall()
     skills=list(dict.fromkeys(row['skill'] for row in rows))
+    best={}
+    for row in rows:
+        if row['level'] in LEVELS: best[row['skill']]=max(best.get(row['skill'],0),row['level'])
     initials=''.join(word[0] for word in p['name'].split()[:2])
     marks=''.join(f'<li><i class="ss"></i><span class="nm">{e(C(skill,lang))}</span></li>' for skill in skills)
     card=f"""<section class="pp"><div class="pp-cover"><span>{T("Higher School of Business")}</span><b>DegreeOS</b></div>
@@ -142,9 +156,10 @@ def passport(db,p,sidebar='',lang='en'):
     out=f'<div class="ledger"><h2>{T("Confirmed skills")} <em>'+str(len(skills))+'</em></h2>'
     last=None
     for r in rows:
-        if last!=r['skill']: out+=f'<h2 class="skill-name">{e(C(r["skill"],lang))}</h2>'
+        if last!=r['skill']:
+            out+=f'<h2 class="skill-name">{e(C(r["skill"],lang))} {level_badge(best.get(r["skill"]),lang)}</h2>'
         last=r['skill']
-        out+=f'<article class="record"><div class="seal" aria-hidden="true"><b>✓</b>ВШБ</div><div><blockquote>{e(r["wording"])}</blockquote><p>{e(C(r["project"],lang))} · {e(C(r["kind"],lang))} · {e(C(r["format"],lang))}</p><small>{e(ROLES[r["teacher"]])} · {e(r["checked"])}</small></div></article>'
+        out+=f'<article class="record"><div class="seal" aria-hidden="true"><b>✓</b>ВШБ</div><div><blockquote>{e(r["wording"])}</blockquote><p>{e(C(r["project"],lang))} · {e(C(r["kind"],lang))} · {e(C(r["format"],lang))}</p><small>{e(ROLES[r["teacher"]])} · {e(r["checked"])} · {e(level_label(r["level"],lang))}</small></div></article>'
     if not rows:
         out+=f'<div class="empty"><b>{T("No confirmations yet")}</b><p>{T("After review, the description of the action confirmed by your lecturer will appear here.")}</p></div>'
     return '<div class="spread">'+out+'</div><div class="side">'+card+sidebar+'</div></div>'
@@ -279,17 +294,17 @@ class Cabinet:
         return self.page(T('Create an account'),'<div class="login">'+login_book('',self.lang)+'<section>'+panel+'</section></div>')
     def val(self,k,required=True):
         s=self.fields.get(k,'').strip()
-        if required and not s: raise Problem(400,'Заполните обязательные поля')
+        if required and not s: raise Problem(400,self.T('Enter the required fields'))
         return s
     def access(self,db,i):
         a=db.execute('select * from apps where id=?',(i,)).fetchone()
-        if not self.role or not a or self.role not in (a['student'],a['teacher']): raise Problem(403,'Нет доступа к заявке')
+        if not self.role or not a or self.role not in (a['student'],a['teacher']): raise Problem(403,self.T('No access to this application'))
         return a
     def savefiles(self,db,i,labels):
         for key,label in labels.items():
             if key in self.files:
                 name,body=self.files[key]
-                if not body: raise Problem(400,'Приложенный файл пуст')
+                if not body: raise Problem(400,self.T('Uploaded file is empty'))
                 db.execute('insert into files(app,label,name,body) values(?,?,?,?)',(i,label,name,body))
     def _start_session(self,db,role,scope=None):
         token=secrets.token_urlsafe(32)
@@ -376,7 +391,9 @@ class Cabinet:
                 db.execute('update apps set oral=1,oral_question=?,oral_result=? where id=?',(v('question'),v('result',False),i))
                 return (f'/app/{i}',)
             if op=='approve':
-                db.execute('update apps set basis=?,wording=?,checked=? where id=?',(v('basis'),v('wording'),date.today().isoformat(),i))
+                level=v('level',False)
+                if level not in ('1','2','3'): raise Problem(400,self.T('Choose a level from 1 to 3'))
+                db.execute('update apps set basis=?,wording=?,checked=?,level=? where id=?',(v('basis'),v('wording'),date.today().isoformat(),int(level),i))
                 status,message=OK,'Confirmed · '+v('wording')
             elif op=='reject': status,message=NO,'Reason for rejection · '+v('reason')
             elif op=='ask': status,message=RETURNED,'Question · '+v('question')
@@ -415,7 +432,7 @@ class Cabinet:
             title=self.T('My applications') if student else self.T('My reviews')
             col='student' if student else 'teacher'
             rows=db.execute('select * from apps where '+col+'=? order by id desc',(self.role,)).fetchall()
-            cards=''.join(f'<a class="row" href="/app/{a["id"]}">{badge(a["status"],self.lang)}<h2>{e(a["skill"])}</h2>{e(a["project"])} · {e(a["format"])} →</a>' for a in rows)
+            cards=grouped_apps(rows,self.lang)
             return self.page(title,intro(title)+(link('/new',self.T('Confirm a skill')) if student else '')+('' if student else review_queue(db,self.role,self.lang))+(cards or '<article>'+self.T('No applications yet.')+'</article>'))
         if self.kind()=='employer' and (path=='/' or path.startswith('/passport/')):
             sql=CATALOG_QUERY
@@ -448,6 +465,25 @@ class Cabinet:
             a=self.access(db,path.split('/')[-1])
             return self.page(a['skill'],review(db,a,self.role,self.lang))
         raise Problem(404,self.T('Page not found'))
+
+def actor_name(db,actor):
+    if actor in ROLES: return ROLES[actor]
+    row=db.execute('select name from profiles where id=?',(actor,)).fetchone() or db.execute('select name from accounts where id=?',(actor,)).fetchone()
+    return row['name'] if row else actor
+
+def grouped_apps(rows,lang='en'):
+    """Заявки одного студента, сгруппированные по навыку."""
+    groups={}
+    for row in rows: groups.setdefault(row['skill'],[]).append(row)
+    if not groups: return ''
+    out=''
+    for skill,items in groups.items():
+        out+=f'<section class="app-group"><h2>{e(C(skill,lang))} <em>{len(items)}</em></h2>'
+        for a in items:
+            lvl=level_badge(a['level'],lang) if a['status']==OK else ''
+            out+=f'<a class="row" href="/app/{a["id"]}">{badge(a["status"],lang)}{lvl}<h3>{e(a["project"])}</h3><small>{e(C(a["kind"],lang))} · {e(C(a["format"],lang))} · {e(a["period"] or "")} →</small></a>'
+        out+='</section>'
+    return out
 
 def student_path(db,student,lang='en'):
     T=lambda key,*a: _t(key,lang,*a)
@@ -511,7 +547,7 @@ def review(db,a,role,lang='en'):
     i=a['id']
     teacher=role==a['teacher']
     files=db.execute('select id,label,name from files where app=? order by id',(i,)).fetchall()
-    b=badge(a['status'],lang)+intro(e(a['skill']),e(a['project'])+' · '+e(a['kind'])+' · '+e(a['format'])+' · '+e(a['period']))
+    b=badge(a['status'],lang)+level_badge(a['level'],lang)+intro(e(a['skill']),e(a['project'])+' · '+e(a['kind'])+' · '+e(a['format'])+' · '+e(a['period']))
     b+=f'<article><h2>{T("Criterion")}</h2><p class=criterion>'+e(C(SKILLS[a['skill']][0],lang))+f'</p><h3>{T("Student statement")}</h3><p>'+e(a['claim'])+'</p>'
     if a['others']: b+=f'<h3>{T("Contributions of other participants")}</h3><p>'+e(a['others'])+'</p>'
     b+=f'<h3>{T("Evidence")}</h3><p>{T("Evidence fragment · ")}'+e(a['fragment'])+'</p>'
@@ -520,16 +556,25 @@ def review(db,a,role,lang='en'):
     b+='</article>'
     if teacher:
         b+=f'<section id="analysis"><h2>{T("AI review of the materials")}</h2><form method="post" action="/app/{i}/analyze"><button class="action primary">{T("Run AI review")}</button><p role="status" aria-live="polite"></p></form>'
-    report=db.execute('select report from ai_reports where app=?',(i,)).fetchone() if teacher else None
-    if report and report['report']:
-        data=json.loads(report['report'])
-        b+=f'<details><summary>{T("Preliminary AI review · ")}'+e(data['rating'])+'</summary>'
+    row=db.execute('select report,error from ai_reports where app=?',(i,)).fetchone() if teacher else None
+    report=row['report'] if row else None
+    ai_error=json.loads(row['error']) if row and row['error'] else None
+    if report:
+        data=json.loads(report)
+        b+=f'<details open><summary>{T("Preliminary AI review · ")}'+e(data['rating'])+'</summary>'
+        if data.get('level') in LEVELS:
+            b+=f'<p>{T("AI suggests level")}: <b>'+e(level_label(data['level'],lang))+'</b></p>'
         if data.get('provider'):
             b+='<p><b>'+e(data['provider'])+'</b> · '+e(data['model'])+'<br>'+T('Response received ')+e(data['received_at'])+'<br>'+T('Response ID: ')+e(data['completion_id'])+'</p>'
         elif data.get('source'): b+='<small>'+T('Source · ')+e(data['source'])+'</small>'
         for key,label in ai_review.LABELS.items():
-            if data[key]: b+='<h3>'+(LABELS_EN.get(label,label) if lang=='en' else label)+'</h3><p>'+e(data[key])+'</p>'
+            if data.get(key): b+='<h3>'+(LABELS_EN.get(label,label) if lang=='en' else label)+'</h3><p>'+e(data[key])+'</p>'
         b+='</details>'
+    elif teacher and ai_error:
+        missing=''.join(f'<li>{e(item)}</li>' for item in ai_error.get('missing') or [])
+        b+='<div class="ai-error" id="analysis-error" role="alert"><b>'+T('The review could not be completed')+'</b><p>'+e(ai_error.get('message',''))+'</p>'
+        if missing: b+='<p>'+T('Missing or invalid fields')+':</p><ul>'+missing+'</ul>'
+        b+='<p>'+T('Add the missing materials or fix the fields above, then run the review again.')+'</p></div>'
     elif teacher:
         b+=f'<details><summary>{T("Preliminary AI review · Demo example")}</summary><p><b>{T("Not enough data.")}</b> '+T('Compare the elements of the criterion with the fragment «{}». The content of the materials has not been checked automatically.',a['fragment'])+'</p>'
         if a['url']: b+=f'<p>{T("The link cannot be reviewed automatically in demo mode. Open it manually.")}</p>'
@@ -541,7 +586,7 @@ def review(db,a,role,lang='en'):
     if teacher: b+='</section>'
     b+=f'<article><h2>{T("Application history")}</h2><small>{T("Lecturer · ")}'+e(ROLES.get(a['teacher'],T('Waiting for expert')))+'</small>'
     for r in db.execute('select * from events where app=? order by id',(i,)):
-        b+=f'<p><b>{e(ROLES.get(r["actor"],r["actor"]))}</b> · {e(r["at"])} {T("UTC")}<br>{e(history_text(r["message"],lang))}</p>'
+        b+=f'<p><b>{e(actor_name(db,r["actor"]))}</b> · {e(r["at"])} {T("UTC")}<br>{e(history_text(r["message"],lang))}</p>'
     b+='</article>'
     symbols={'oral':'save','ask':'message','approve':'check','reject':'close','reply':'send'}
     variants={'oral':'secondary','ask':'secondary','approve':'success','reject':'danger','reply':'primary'}
@@ -551,10 +596,19 @@ def review(db,a,role,lang='en'):
         if a['oral']: b+=f'<article><b>{T("Marked for oral check")}</b><p>'+e(a['oral_question'])+'</p><p>'+e(a['oral_result'])+'</p></article>'
         if a['basis']: b+=f'<article><h3>{T("Basis of confirmation")}</h3>'+e(a['basis'])+'</article>'
         if a['status']==PENDING:
+            ai_level=None
+            ai_row=db.execute('select report from ai_reports where app=?',(i,)).fetchone()
+            if ai_row and ai_row['report']:
+                try: ai_level=json.loads(ai_row['report']).get('level')
+                except ValueError: ai_level=None
+            if ai_level not in LEVELS: ai_level=2
+            level_select=('<label>'+T('Skill level')+'<select name=level required>'+''.join(
+                f'<option value="{k}"{" selected" if k==ai_level else ""}>{k} · {e(level_label(k,lang))}</option>' for k in sorted(LEVELS))+'</select>'
+                +f'<small class="field-hint">{T("AI suggests: {}").format(e(level_label(ai_level,lang)))}</small></label>')
             for title,op,fields,submit_label in [
                 (T('Oral check'),'oral',field(T('Question for the interview'),'question',value=a['oral_question'])+area(T('Interview result'),'result',a['oral_result'],False),T('Save mark')),
                 (T('Request clarification'),'ask',area(T('Questions for the student'),'question'),T('Request clarification')),
-                (T('Confirm'),'approve',area(T('Internal note · basis for checking personal contribution'),'basis')+area(T('Public wording · what action and what scope is confirmed'),'wording'),T('Confirm')),
+                (T('Confirm'),'approve',level_select+area(T('Internal note · basis for checking personal contribution'),'basis')+area(T('Public wording · what action and what scope is confirmed'),'wording'),T('Confirm')),
                 (T('Reject'),'reject',area(T('Reason for the student'),'reason'),T('Reject'))]:
                 b+=f'<details class="decision {variants[op]}"><summary>{icon(symbols[op])}{title}</summary>'+action(op,fields,submit_label)+'</details>'
     return b
@@ -582,7 +636,6 @@ app=FastAPI(title='Паспорт компетенций', lifespan=lifespan, do
 app.mount('/fonts',StaticFiles(directory=ROOT/'fonts'),name='fonts')
 
 def analyze(i,revision):
-    if not ai_review.enabled(): return
     token=secrets.token_hex(16)
     with connect() as db:
         db.execute('delete from ai_jobs where app=? and started<?',(i,time.time()-180))
@@ -595,16 +648,28 @@ def analyze(i,revision):
 
 def generate_report(i,revision,token):
     with connect() as db:
-        a=db.execute('select skill,format,claim,others,fragment,url from apps where id=?',(i,)).fetchone()
+        a=db.execute('select * from apps where id=?',(i,)).fetchone()
         evidence=[dict(row) for row in db.execute('select label,name,substr(body,1,8000) as excerpt from files where app=? order by id desc limit 8',(i,))]
         messages=[row[0] for row in db.execute('select message from events where app=? order by id desc limit 8',(i,))]
-    report=ai_review.analyze_application(dict(a),SKILLS[a['skill']][0],evidence,messages)
-    if report:
-        report['source']=ai_review.CLOSEROUTER_MODEL if os.getenv('CLOSEROUTER_API_KEY') else os.getenv('AI_MODEL','')
-        with connect() as db:
-            changed=db.execute('update ai_reports set report=? where app=? and revision=? and exists(select 1 from ai_jobs where app=? and token=?)',(json.dumps(report,ensure_ascii=False),i,revision,i,token)).rowcount
+    if not a: return 'missing'
+    error=None
+    try:
+        if ai_review.enabled():
+            report=ai_review.analyze_application(dict(a),SKILLS[a['skill']][0],evidence,messages)
+        else:
+            report=ai_review.local_assessment(dict(a),SKILLS[a['skill']][0],evidence)
+    except ai_review.ReviewError as exc:
+        report=None
+        error=json.dumps({'message':exc.message,'missing':exc.missing,'code':exc.code},ensure_ascii=False)
+    with connect() as db:
+        if report:
+            report['source']=ai_review.CLOSEROUTER_MODEL if os.getenv('CLOSEROUTER_API_KEY') else os.getenv('AI_MODEL','')
+            changed=db.execute('update ai_reports set report=?,error=NULL where app=? and revision=? and exists(select 1 from ai_jobs where app=? and token=?)',
+                               (json.dumps(report,ensure_ascii=False),i,revision,i,token)).rowcount
             return 'ready' if changed else 'stale'
-    return 'failed'
+        changed=db.execute('update ai_reports set error=? where app=? and revision=? and exists(select 1 from ai_jobs where app=? and token=?)',
+                           (error,i,revision,i,token)).rowcount
+        return 'failed' if changed else 'stale'
 
 @app.get('/healthz')
 def health():
@@ -639,22 +704,20 @@ def dispatch(request,cabinet,tasks):
             if path.endswith('/analyze'):
                 i=path.split('/')[2]
                 a=cabinet.access(db,i)
-                if cabinet.role!=a['teacher']: raise Problem(403,'Разбор доступен назначенному преподавателю')
-                if not ai_review.enabled(): raise Problem(503,'ИИ-сервис не настроен. Укажите API-ключ в настройках сервера.')
-                db.execute('insert or ignore into ai_reports values(?,0,NULL)',(i,))
+                if cabinet.role!=a['teacher']: raise Problem(403,cabinet.T('Only the assigned teacher can run the review'))
+                db.execute('insert or ignore into ai_reports(app,revision) values(?,0)',(i,))
                 revision=db.execute('select revision from ai_reports where app=?',(i,)).fetchone()[0]
             else:
                 result=cabinet.change(db,path)
             if path=='/new' or path.endswith('/reply'):
                 i=int(result[0].split('/')[-1])
                 revision=db.execute('select max(id) from events where app=?',(i,)).fetchone()[0]
-                db.execute('insert or replace into ai_reports values(?,?,NULL)',(i,revision))
+                db.execute('insert or replace into ai_reports(app,revision,report,error) values(?,?,NULL,NULL)',(i,revision))
                 tasks.add_task(analyze,i,revision)
         if path.endswith('/analyze'):
             outcome=analyze(i,revision)
-            if outcome=='busy': raise Problem(409,'Разбор уже выполняется. Обновите результат через несколько секунд.')
-            if outcome=='stale': raise Problem(409,'Материалы изменились. Запустите разбор ещё раз.')
-            if outcome!='ready': raise Problem(502,'Не удалось получить заключение модели. Можно повторить попытку.')
+            if outcome=='busy': raise Problem(409,cabinet.T('The review is already running. Refresh the result in a few seconds.'))
+            if outcome=='stale': raise Problem(409,cabinet.T('The materials have changed. Run the review again.'))
             return RedirectResponse(f'/app/{i}#analysis',303)
         response=RedirectResponse(result[0],303,headers={'Cache-Control':'no-store'})
         if len(result)>1:
@@ -668,7 +731,7 @@ def dispatch(request,cabinet,tasks):
             return cabinet.login_page(cabinet.fields.get('role') or None,error=True)
         if path=='/register' and ex.status==400:
             return cabinet.register_page(ex.msg)
-        return cabinet.page('Сообщение',intro(e(ex.msg))+link('/','В кабинет'),ex.status)
+        return cabinet.page(cabinet.T('Message'),intro(e(ex.msg))+link('/',cabinet.T('Back to the cabinet')),ex.status)
 
 def read_page(request:Request):
     return dispatch(request,Cabinet(request),None)

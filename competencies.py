@@ -49,20 +49,20 @@ def seed_sql(db):
     if row: return row[0]
     wording='Марина сгруппировала оплаченные заказы по каналам и сверила количество и выручку на четырёх контрольных строках.'
     fragment='orders.sql: WHERE, GROUP BY и контрольная выборка VALUES; вывод — в проверка.txt.'
-    app=db.execute("""insert into apps(student,skill,kind,project,period,format,claim,others,fragment,url,teacher,status,basis,wording,checked)
-        values('anna','SQL','Предмет ВШБ','Выручка по каналам','май 2026','Индивидуальная работа',?,'',?,'','finance','Подтверждено',?,?,'2026-05-18')""",
+    app=db.execute("""insert into apps(student,skill,kind,project,period,format,claim,others,fragment,url,teacher,status,basis,wording,checked,level)
+        values('anna','SQL','Предмет ВШБ','Выручка по каналам','май 2026','Индивидуальная работа',?,'',?,'','finance','Подтверждено',?,?,'2026-05-18',2)""",
         ('Отобрала оплаченные заказы, посчитала количество и сумму по каналам и проверила расчёт вручную.',fragment,
          'Учебная запись: на разборе студентка объяснила фильтр и воспроизвела обе суммы.',wording)).lastrowid
     for name,data in [('orders.sql',SQL_WORK),('проверка.txt','Сайт: 1200 + 300 = 1500, два заказа. Приложение: 800, один заказ. Строка возврата исключена.')]:
         db.execute('insert into files(app,label,name,body) values(?,?,?,?)',(app,'Результат работы',name,data.encode()))
-    revision=db.execute('insert into events(app,actor,message) values(?,?,?)',(app,'finance','Учебное подтверждение · '+wording)).lastrowid
-    report=dict(source='Codex · разбор контрольного запроса', rating='Частично',
+    revision=db.execute('insert into events(app,actor,message) values(?,?,?)',(app,'finance','Learning confirmation · '+wording)).lastrowid
+    report=dict(source='Codex · разбор контрольного запроса', rating='Частично', level=2,
                 criteria='WHERE сохраняет три оплаченные строки из четырёх. GROUP BY разделяет каналы. При выполнении в SQLite запрос вернул сайт — 2 заказа и 1500 ₽, приложение — 1 заказ и 800 ₽. Обе строки совпали с ручной сверкой.',
                 authorship='Файлы позволяют воспроизвести вычисление. В самих файлах нет истории изменений или подписи автора. Личный вклад известен из заявления и учебной заметки преподавателя.',
                 reason='Запрос решает задачу суммы оплаченных заказов. Для чистой выручки при возврате ранее оплаченного заказа такой фильтр был бы недостаточен.',
                 recommendation='В публичной формулировке сохранить ограничение «оплаченные заказы» и размер контрольной выборки.',
                 question='Как изменится расчёт, если возврат связан с ранее учтённой оплатой?')
-    db.execute('insert into ai_reports values(?,?,?)',(app,revision,json.dumps(report,ensure_ascii=False)))
+    db.execute('insert into ai_reports(app,revision,report) values(?,?,?)',(app,revision,json.dumps(report,ensure_ascii=False)))
     db.execute('insert into seeded_cases values(?,?)',('anna-sql-v1',app))
     return app
 
@@ -70,19 +70,19 @@ def seed_sql(db):
 DEMO_STUDENTS = [
     # id, имя, программа, email, опубликован, подтверждённые навыки (навык, проект, формулировка, преподаватель)
     ('semga','Полина Береговая','Бакалавриат ВШБ','semga@example.org',1,[
-        ('SQL','Прикладная аналитика','Написала запрос с группировкой по каналам и сверила его с контрольными данными.','finance'),
-        ('Python','Курсовая','Подготовила воспроизводимую обработку выгрузки и объяснила обработку пропусков.','finance'),
-    ], ('Визуализация данных','Учебный отчёт по продажам','На разборе объяснила выбор графика и единицы измерения.','finance')),
+        ('SQL','Каналы выручки за квартал','Написала запрос с группировкой по каналам и сверила его с контрольными данными.','finance',3),
+        ('Python','Очистка выгрузки продаж','Подготовила воспроизводимую обработку выгрузки и объяснила обработку пропусков.','finance',2),
+    ], ('Визуализация данных','Дашборд продаж','На разборе объяснила выбор графика и единицы измерения.','finance')),
     ('osetr','Артём Зуев','Бакалавриат ВШБ','osetr@example.org',1,[
-        ('Конкурентный анализ','Кейс-чемпионат','Сравнила пять конкурентов по цене, охвату и каналам и обосновала выбор трёх.','strategy'),
-        ('Исследование аудитории','Курсовая','Провёл пять интервью и выделил два сегмента с разными мотивами покупки.','strategy'),
-    ], ('Позиционирование продукта','Стратегический проект','Выделил сегмент и сформулировал ценностное предложение, сверил его с альтернативами.','strategy')),
+        ('Конкурентный анализ','Выход на рынок доставки','Сравнила пять конкурентов по цене, охвату и каналам и обосновала выбор трёх.','strategy',3),
+        ('Исследование аудитории','Интервью с покупателями','Провёл пять интервью и выделил два сегмента с разными мотивами покупки.','strategy',2),
+    ], ('Позиционирование продукта','Позиционирование подписки','Выделил сегмент и сформулировал ценностное предложение, сверил его с альтернативами.','strategy')),
     ('lesh','Тимур Ахметов','Бакалавриат ВШБ','lesh@example.org',0,[
-        ('Юнит-экономика','Курсовая','Рассчитал выручку и переменные затраты на единицу и условия окупаемости.','finance'),
+        ('Юнит-экономика','Экономика кофейни','Рассчитал выручку и переменные затраты на единицу и условия окупаемости.','finance',2),
     ], ('Финансовое моделирование','Модель кофейни','Построил модель денежных потоков и проверил чувствительность к аренде.','finance')),
     ('kefal','Вероника Ладина','Бакалавриат ВШБ','kefal@example.org',1,[
-        ('Визуализация данных','Хакатон','Выбрала график для динамики и подписала единицы измерения.','strategy'),
-    ], ('Исследование аудитории','Хакатон','Опросила 30 участников и выделила закономерность в выборе тарифа.','strategy')),
+        ('Визуализация данных','Графики динамики продаж','Выбрала график для динамики и подписала единицы измерения.','strategy',1),
+    ], ('Исследование аудитории','Опрос участников хакатона','Опросила 30 участников и выделила закономерность в выборе тарифа.','strategy')),
 ]
 
 
@@ -93,14 +93,18 @@ def seed_demo_students(db):
     for sid,name,program,email,published,confirmed,pending in DEMO_STUDENTS:
         if db.execute('select 1 from profiles where id=?',(sid,)).fetchone(): continue
         db.execute('insert into profiles values(?,?,?,?,?)',(sid,name,program,email,published))
-        for skill,project,wording,teacher in confirmed:
-            app=db.execute("""insert into apps(student,skill,kind,project,period,format,claim,others,fragment,url,teacher,status,basis,wording,checked)
-                values(?,?,'Курсовая',?,'2026',?,?,'','','',?,'Подтверждено','Проверено по материалам.',?,'2026-05-18')""",
-                (sid,skill,project,'Индивидуальная работа',wording,teacher,wording)).lastrowid
+        for skill,project,wording,teacher,level in confirmed:
+            app=db.execute("""insert into apps(student,skill,kind,project,period,format,claim,others,fragment,url,teacher,status,basis,wording,checked,level)
+                values(?,?,'Курсовая',?,'2026',?,?,'','','',?,'Подтверждено','Проверено по материалам.',?,'2026-05-18',?)""",
+                (sid,skill,project,'Индивидуальная работа',wording,teacher,wording,level)).lastrowid
+            body=(wording+'\n\nПроект: '+project+'. Материал проверен преподавателем.\nКонтроль: результат сверен с исходными данными и повторён на втором наборе.').encode()
+            db.execute('insert into files(app,label,name,body) values(?,?,?,?)',(app,'Work result',project+'.txt',body))
             db.execute('insert into events(app,actor,message) values(?,?,?)',(app,teacher,'Подтверждено · '+wording))
         skill,project,claim,teacher=pending
         app=db.execute("""insert into apps(student,skill,kind,project,period,format,claim,others,fragment,url,teacher,status,oral)
             values(?,?,'Курсовая',?,'2026','Индивидуальная работа',?,'','','',?,'На проверке',0)""",
             (sid,skill,project,claim,teacher)).lastrowid
-        db.execute('insert into events(app,actor,message) values(?,?,?)',(app,sid,'Заявка отправлена'))
+        body=(claim+'\n\nПроект: '+project+'.\nЧто проверял преподаватель: соответствие критерию и личный вклад.\nРезультат: подготовлен отчёт и приложены исходные данные.').encode()
+        db.execute('insert into files(app,label,name,body) values(?,?,?,?)',(app,'Work result',project+'.txt',body))
+        db.execute('insert into events(app,actor,message) values(?,?,?)',(app,sid,'Application submitted'))
     db.execute("insert into seeded_cases values('demo-students-v1',0)")
