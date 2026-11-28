@@ -69,6 +69,23 @@ def replace(path,text):
     os.chmod(tmp.name,path.stat().st_mode & 0o777 if path.exists() else 0o644)
     os.replace(tmp.name,path)
 
+def caddy_site_tls(active, domain):
+    cert=Path('/etc/caddy/certs')/(domain+'.pem')
+    key=cert.with_suffix('.key')
+    if cert.exists() and key.exists():
+        return f'    tls {cert} {key}\n'
+    servers=active.get('apps',{}).get('http',{}).get('servers',{})
+    for server in servers.values():
+        https=server.get('automatic_https',{})
+        if any(addr.endswith(':443') for addr in server.get('listen',[])) and (
+            https.get('disable') or https.get('disable_certificates') or
+            domain in https.get('skip',[]) or domain in https.get('skip_certificates',[])
+        ):
+            raise RuntimeError(f'Caddy отключил автоматические сертификаты. Установите сертификат для {domain} в {cert} и его закрытый ключ в {key}, затем повторите настройку прокси.')
+    if cert.exists() or key.exists():
+        raise RuntimeError(f'Требуются оба файла TLS: {cert} и {key}')
+    return ''
+
 def apply_proxy(kind,domain,port):
     """Работает с пакетными конфигурациями Ubuntu, восстанавливает их при ошибке."""
     if os.geteuid()!=0: raise RuntimeError('Для изменения конфигурации прокси запустите мастер через sudo.')
@@ -77,10 +94,11 @@ def apply_proxy(kind,domain,port):
         path=Path('/etc/caddy/Caddyfile')
         before=path.read_text()
         start,end=marker+' BEGIN',marker+' END'
-        block=f'{start}\n{domain} {{\n    reverse_proxy 127.0.0.1:{port}\n}}\n{end}\n'
+        active=json.loads(output('caddy','adapt','--config',str(path),'--adapter','caddyfile'))
+        tls=caddy_site_tls(active,domain)
+        block=f'{start}\n{domain} {{\n{tls}    reverse_proxy 127.0.0.1:{port}\n}}\n{end}\n'
         pattern=re.compile('^'+re.escape(start)+'.*?^'+re.escape(end)+'\n?',re.M|re.S)
         rest=pattern.sub('',before)
-        active=json.loads(output('caddy','adapt','--config',str(path),'--adapter','caddyfile'))
         if start not in before and f'"{domain}"' in json.dumps(active):
             raise RuntimeError('Домен уже присутствует в конфигурации Caddy. Проверьте его существующий маршрут.')
         config=rest.rstrip()+'\n\n'+block

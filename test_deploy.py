@@ -32,6 +32,18 @@ class DeployTests(unittest.TestCase):
             finally:
                 os.chdir(old)
 
+    def test_caddy_manual_certificate(self):
+        domain='degreeos.gateservices.org'
+        active={'apps':{'http':{'servers':{'srv0':{'listen':[':443'],'automatic_https':{'disable':True}}}}}}
+        with tempfile.TemporaryDirectory() as directory, patch('deploy_proxy.Path',return_value=Path(directory)):
+            with self.assertRaisesRegex(RuntimeError,'сертификат'):
+                deploy_proxy.caddy_site_tls(active,domain)
+            cert=Path(directory)/(domain+'.pem')
+            key=cert.with_suffix('.key')
+            cert.touch()
+            key.touch()
+            self.assertEqual(deploy_proxy.caddy_site_tls(active,domain),f'    tls {cert} {key}\n')
+
     def test_caddy_rollback(self):
         with tempfile.TemporaryDirectory() as directory:
             path=Path(directory)/'Caddyfile'
