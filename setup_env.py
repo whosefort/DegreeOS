@@ -54,17 +54,29 @@ def main():
         if not DOMAIN.fullmatch(domain):
             parser.error('Укажите доменное имя без протокола и пути')
     else:
-        use_domain = confirm('Разместить приложение на домене с HTTPS?',settings.get('COMPOSE_FILE') != LOCAL_FILES)
+        use_domain = confirm('Разместить приложение на домене с HTTPS?',settings.get('DOMAIN','') != 'localhost')
         domain = 'localhost'
+        external_proxy = False
+        port = settings.get('APP_PORT','8000')
         if use_domain:
             current = settings.get('DOMAIN','')
-            print('Направьте DNS домена на IP этого VPS и откройте TCP-порты 80 и 443 для Caddy.')
+            print('Направьте DNS домена на IP этого VPS и выберите, какой веб-сервер будет принимать HTTPS.')
             while True:
                 domain = (input(f'Домен [{current}]: ').strip() or current).lower()
                 if DOMAIN.fullmatch(domain):
                     break
                 print('Введите полное доменное имя, например passport.example.org.')
-        values['COMPOSE_FILE'] = 'compose.yaml' if use_domain else LOCAL_FILES
+            external_proxy = confirm('Использовать существующий HTTPS-прокси на VPS (например, если 80/443 уже заняты)?',
+                                     settings.get('COMPOSE_FILE') == LOCAL_FILES)
+        if external_proxy or not use_domain:
+            while True:
+                port = input(f'Свободный порт приложения на 127.0.0.1 [{port}]: ').strip() or port
+                if port.isascii() and port.isdecimal() and 1 <= int(port) <= 65535:
+                    break
+                port = '8000'
+                print('Введите номер порта от 1 до 65535.')
+            values['APP_PORT'] = port
+        values['COMPOSE_FILE'] = LOCAL_FILES if external_proxy or not use_domain else 'compose.yaml'
         key = getpass.getpass('API-ключ Closerouter (Enter — сохранить текущий или пропустить): ').strip()
         if key:
             if not re.fullmatch(r"[!-~]+",key) or "'" in key or chr(92) in key:
@@ -85,14 +97,18 @@ def main():
     cmd = ['docker','compose','up','-d','--build','--remove-orphans','--wait']
     try:
         subprocess.run(cmd,check=True)
-        if not use_domain:
+        if external_proxy or not use_domain:
             # A proxy from a previous domain deployment may still be running.
             subprocess.run(['docker','compose','--profile','public-domain','stop','caddy'],check=True)
     except (OSError,subprocess.CalledProcessError):
-        sys.exit('Проверьте Docker Engine и Compose v2, затем повторите запуск установщика.')
-    print('Адрес приложения: '+('https://'+domain if use_domain else 'http://localhost:8000'))
+        sys.exit('Запуск не завершён. См. сообщение Docker выше. Если порт 80 или 443 занят, повторите ./deploy.sh и выберите существующий HTTPS-прокси. Если занят порт приложения, укажите другой свободный порт.')
+    if external_proxy:
+        print(f'Для {domain} настройте HTTPS и проксирование на http://127.0.0.1:{port} с сохранением заголовка Host.')
+        print(f'Проверка приложения на VPS: curl -fsS http://127.0.0.1:{port}/healthz')
+    else:
+        print('Адрес приложения: '+('https://'+domain if use_domain else 'http://localhost:'+port))
     if not use_domain:
-        print('Для доступа с компьютера используйте SSH-туннель: ssh -L 8000:localhost:8000 user@vps')
+        print(f'Для доступа с компьютера используйте SSH-туннель: ssh -L {port}:localhost:{port} user@vps')
 
 if __name__ == '__main__':
     try:
