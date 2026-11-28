@@ -146,7 +146,7 @@ class Scenario(unittest.TestCase):
         response=client.post('/login',data={'role':'anna','password':settings['PASSWORD_ANNA']})
         self.assertIn('Secure',response.headers['set-cookie'])
         data=dict(skill='Конкурентный анализ',kind='Хакатон',format=server.IND,project='Тарифы',period='май',claim='Сравнила тарифы',fragment='таблица',url='https://example.org/work')
-        assessment=dict(rating='Частично',level=2,criteria='Сравнение тарифов',authorship='Со слов студента',reason='Нет истории',recommendation='Проверить автора',question='')
+        assessment=dict(action='approve',rating='Частично',level=2,criteria='Сравнение тарифов',authorship='Со слов студента',reason='Нет истории',recommendation='Проверить автора',question='')
         calls=[]
         def respond(request):
             calls.append(request)
@@ -164,7 +164,7 @@ class Scenario(unittest.TestCase):
         for response in [first,second]: self.assertEqual(response.status_code,303)
         client.post('/login',data={'role':'strategy','password':settings['PASSWORD_STRATEGY']})
         teacher_page=client.get(first.headers['location']).text
-        for value in ['Preliminary AI review: Частично','Closerouter','deepseek/deepseek-v4.1-flash-1017','Response ID: test','Response received']:
+        for value in ['Preliminary AI review: Частично','Closerouter','deepseek/deepseek-v4.1-flash-1017','Response ID: test','Response received','data-action="approve"']:
             self.assertIn(value,teacher_page)
         manual=first.headers['location']+'/analyze'
         with patch.object(httpx.HTTPTransport,'handle_request',side_effect=respond):

@@ -381,3 +381,9 @@ main h1,main h2,main h3,.pp-f dd,.who>div{overflow-wrap:anywhere}
   .login>section:last-child{grid-row:1}
 }
 .paper-top>span:last-child{white-space:nowrap}
+
+.ai-recommendation{display:flex;align-items:center;gap:12px;padding:12px 16px;margin:12px 0;border-left:4px solid currentColor;border-radius:4px}
+.ai-recommendation small,.ai-recommendation strong{display:block;color:inherit}
+.ai-recommendation[data-action="approve"]{color:var(--color-system-success-deepdark);background:var(--color-system-success-light)}
+.ai-recommendation[data-action="clarify"]{color:var(--color-system-warning-deepdark);background:var(--color-system-warning-light)}
+.ai-recommendation[data-action="reject"]{color:var(--color-system-error-deepdark);background:var(--color-system-error-light)}

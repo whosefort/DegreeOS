@@ -584,6 +584,11 @@ def review(db,a,role,lang='en'):
     if report:
         data=json.loads(report)
         b+=f'<details open><summary>{T("Preliminary AI review: ")}'+e(data['rating'])+'</summary>'
+        action=data.get('action','clarify')
+        actions={'approve':('Confirm','check'),'clarify':('Request clarification','message'),'reject':('Reject','close')}
+        if action not in actions: action='clarify'
+        label,symbol=actions[action]
+        b+=f'<div class="ai-recommendation" data-action="{action}">{icon(symbol)}<div><small>{T("Suggested action")}</small><strong>{T(label)}</strong></div></div>'
         if data.get('level') in LEVELS:
             b+=f'<p>{T("AI suggests level")}: <b>'+e(level_label(data['level'],lang))+'</b></p>'
         if data.get('provider'):

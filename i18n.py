@@ -8,6 +8,7 @@ LANGS = ('en', 'ru')
 DEFAULT = 'en'
 
 RU = {
+    'Suggested action': 'Рекомендуемое действие',
     # Общие
     'Passport of Competencies': 'Паспорт компетенций',
     'Higher School of Business, HSE University': 'Высшая школа бизнеса, НИУ ВШЭ',

@@ -23,6 +23,7 @@ class Assessment(BaseModel):
     criteria: str = Field(min_length=1, max_length=2500)
     authorship: str = Field(min_length=1, max_length=2500)
     reason: str = Field(min_length=1, max_length=1500)
+    action: Literal['approve','clarify','reject'] = 'clarify'
     recommendation: str = Field(min_length=1, max_length=1500)
     question: str = Field(default='', max_length=600)
 
@@ -71,6 +72,9 @@ def instructions():
         'Определи, какой уровень навыка подтверждают материалы: 1 — начальный, 2 — средний, 3 — сильный. '
         'Уровень 3 ставь только при самостоятельной работе, обоснованном решении и проверенном результате. '
         'Если материалов не хватает, поставь рейтинг «Недостаточно данных» и уровень 1, а в полях объясни, чего именно не хватает. '
+        'Укажи action явно: approve, если критерий и личный вклад подтверждены; clarify, если нужны дополнительные сведения; '
+        'reject, если материалы показывают, что критерий не выполнен. Недостаток данных сам по себе требует уточнения. '
+        'В recommendation объясни выбранное действие. '
         'Верни только объект JSON без пояснений и без markdown по схеме: '
         + json.dumps(Assessment.model_json_schema(), ensure_ascii=False)
     )
@@ -164,6 +168,7 @@ def local_assessment(application, criterion, evidence):
     if not has_material: missing.append('файл или фрагмент результата')
     if not has_author: missing.append('подтверждение авторства или участия')
     return {
+        'action': 'clarify',
         'rating': rating,
         'level': level,
         'criteria': f'Критерий: {criterion} Проверено по материалам: {names}.',
