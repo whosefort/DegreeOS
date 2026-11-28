@@ -1,0 +1,942 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>DegreeOS Skills Passport</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=Newsreader:opsz,wght@6..72,500;6..72,600&family=Onest:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+/* VOICE  everyday product, calm and exact, like an official document that happens to be friendly
+   IDEA   a real passport booklet: data page with guilloche print, bilingual labels and an MRZ; each confirmed skill is an HSE ink stamp
+   PICTURE the live passport object, which updates as the student switches cards on and off
+   COLOUR white app, HSE cover blue #173070 for the booklet and actions, violet stamp ink #5a3dd8 only for verification
+   TYPE   Onest for the interface (Cyrillic-native), Newsreader for names and titles, IBM Plex Mono only for the MRZ and document numbers
+   LAYOUT laptop: work list left, sticky passport + share panel right; phone: title, passport, list, share */
+:root{color-scheme:light dark;
+--bg:light-dark(#ffffff,#0d1322);
+--ink:light-dark(#131a2c,#e8ebf4);
+--mute:light-dark(#566078,#9ba4ba);
+--line:light-dark(#e2e5ee,#252e47);
+--panel:light-dark(#f5f6fa,#141b2e);
+--cover:#173070;
+--btn:light-dark(#173070,#cdd7ff);
+--btn-ink:light-dark(#ffffff,#0d1322);
+--stamp:light-dark(#5a3dd8,#ad9cff);
+--warn:light-dark(#a3341f,#ff9c87);
+--sans:"Onest",system-ui,-apple-system,"Segoe UI",sans-serif;
+--serif:"Newsreader",Georgia,"Times New Roman",serif;
+--mono:"IBM Plex Mono",ui-monospace,Menlo,monospace}
+:root[data-theme=light]{color-scheme:light}
+:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:80px}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 var(--sans);overflow-x:clip}
+h1,h2,h3,h4,p,dl,dd,figure,blockquote,pre,ul{margin:0}
+ul{padding:0;list-style:none}
+button,input,textarea,select{font:inherit;color:inherit}
+a{color:inherit}
+:focus-visible{outline:2px solid var(--stamp);outline-offset:2px;border-radius:4px}
+[hidden]{display:none!important}
+.mono{font-family:var(--mono)}
+
+/* header */
+.bar{position:sticky;top:0;z-index:20;display:flex;flex-wrap:wrap;align-items:center;gap:12px 28px;padding:10px max(4vw,16px);background:color-mix(in srgb,var(--bg) 92%,transparent);backdrop-filter:blur(10px);border-bottom:1px solid var(--line)}
+.brand{display:flex;align-items:center;gap:10px;font-weight:700;font-size:19px;letter-spacing:-.02em;text-decoration:none}
+.brand svg{flex:none}
+.views{display:flex;gap:2px;padding:3px;border-radius:10px;background:var(--panel);border:1px solid var(--line)}
+.views a{min-height:40px;display:flex;align-items:center;padding:0 16px;border-radius:7px;text-decoration:none;color:var(--mute);font-weight:500;font-size:15px}
+.views a:hover{color:var(--ink)}
+.views a[aria-current=page]{background:var(--bg);color:var(--ink);box-shadow:0 1px 2px rgb(0 0 0/.1)}
+.who{margin-left:auto;display:flex;align-items:center;gap:10px;font-size:14px;line-height:1.25}
+.who small{display:block;color:var(--mute);font-size:13px}
+.av{flex:none;display:grid;place-items:center;width:36px;height:36px;border-radius:50%;background:var(--cover);color:#fff;font:600 13px var(--sans)}
+.av.alt{background:#0f6b5c}
+.av.hse{background:#8a2f3c}
+.back{font-size:14px;color:var(--mute)}
+
+/* shared bits */
+.wrap{max-width:1240px;margin:0 auto;padding:32px max(4vw,16px) 56px}
+.title{display:flex;flex-wrap:wrap;align-items:flex-end;justify-content:space-between;gap:16px 24px;margin-bottom:28px}
+h1{font:600 clamp(32px,4.2vw,46px)/1.05 var(--serif);letter-spacing:-.02em;text-wrap:balance}
+.title p{color:var(--mute);margin-top:8px;max-width:62ch}
+h2{font-size:21px;line-height:1.25;font-weight:600;letter-spacing:-.01em}
+h4{font-size:14px;font-weight:600;color:var(--mute);margin-bottom:4px}
+.hint{font-size:14px;color:var(--mute)}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:44px;padding:0 18px;border-radius:10px;border:1px solid transparent;background:var(--btn);color:var(--btn-ink);font-weight:600;font-size:15px;text-decoration:none;cursor:pointer;white-space:nowrap}
+.btn:hover{filter:brightness(1.12)}
+.btn:active{transform:translateY(1px)}
+.btn:disabled{opacity:.45;cursor:not-allowed;filter:none;transform:none}
+.btn.ghost{background:transparent;color:var(--ink);border-color:var(--line)}
+.btn.ghost:hover{background:var(--panel);filter:none}
+.btn.link{background:none;border:0;padding:0 4px;color:var(--mute);text-decoration:underline;text-underline-offset:3px}
+.btn.danger{color:var(--warn)}
+.btn.wide{width:100%}
+.btn.sm{min-height:40px;padding:0 14px;font-size:14px}
+.row{display:flex;flex-wrap:wrap;align-items:center;gap:10px}
+.row.end{justify-content:flex-end}
+.meter{display:inline-flex;gap:3px;vertical-align:middle;color:var(--stamp)}
+.meter i{width:14px;height:6px;border-radius:2px;background:color-mix(in srgb,currentColor 20%,transparent)}
+.meter i.on{background:currentColor}
+.lvl{display:inline-flex;align-items:center;gap:8px;font-size:14px;font-weight:600;color:var(--stamp);white-space:nowrap}
+.sample{font-size:15px;line-height:1.5;padding:12px 14px;border-radius:8px;background:var(--panel);border:1px solid var(--line)}
+pre.sample{font:13.5px/1.55 var(--mono);overflow-x:auto;white-space:pre}
+.field{display:block;font-size:14px;font-weight:600;margin-top:16px}
+.field input:not([type=file]),.field textarea{display:block;width:100%;margin-top:6px;padding:10px 12px;font-size:16px;font-weight:400;border-radius:9px;border:1px solid var(--line);background:var(--bg)}
+.field input:focus,.field textarea:focus{border-color:var(--stamp);outline:none;box-shadow:0 0 0 3px color-mix(in srgb,var(--stamp) 20%,transparent)}
+.field input[type=file]{display:block;margin-top:6px;font-size:14px;font-weight:400}
+.field textarea{resize:vertical}
+.count{float:right;font-weight:400;color:var(--mute);font-variant-numeric:tabular-nums}
+.check{display:flex;gap:10px;align-items:flex-start;margin-top:14px;font-size:15px;cursor:pointer}
+.check input{width:20px;height:20px;margin:2px 0 0;accent-color:var(--stamp);flex:none}
+.err{color:var(--warn);font-size:14px;margin-top:10px;min-height:1px}
+.err:empty{display:none}
+fieldset{border:0;padding:0;margin:16px 0 0}
+legend{font-size:14px;font-weight:600;padding:0;margin-bottom:8px}
+.seg{display:flex;flex-wrap:wrap;gap:6px}
+.seg legend{width:100%}
+.seg label{position:relative}
+.seg input{position:absolute;opacity:0;inset:0;margin:0;cursor:pointer}
+.seg span{display:flex;align-items:center;min-height:40px;padding:0 14px;border-radius:9px;border:1px solid var(--line);font-size:14px;font-weight:500;color:var(--mute)}
+.seg input:checked+span{border-color:var(--btn);background:var(--btn);color:var(--btn-ink)}
+.seg input:focus-visible+span{outline:2px solid var(--stamp);outline-offset:2px}
+
+/* switch */
+.sw{display:inline-flex;align-items:center;gap:10px;min-height:44px;font-size:15px;cursor:pointer;user-select:none}
+.sw input{position:absolute;opacity:0;width:1px;height:1px}
+.sw .tr{position:relative;flex:none;width:40px;height:24px;border-radius:12px;background:color-mix(in srgb,var(--mute) 35%,transparent);transition:background .15s}
+.sw .tr::after{content:"";position:absolute;top:3px;left:3px;width:18px;height:18px;border-radius:50%;background:#fff;box-shadow:0 1px 2px rgb(0 0 0/.25);transition:transform .15s}
+.sw input:checked+.tr{background:var(--btn)}
+.sw input:checked+.tr::after{transform:translateX(16px)}
+.sw input:focus-visible+.tr{outline:2px solid var(--stamp);outline-offset:2px}
+.sw input:disabled+.tr{opacity:.4}
+.sw:has(input:disabled){color:var(--mute);cursor:not-allowed}
+
+/* stamp */
+.stamp{display:block;color:var(--stamp);transform:rotate(var(--rot,-8deg));opacity:.92}
+.land .stamp{animation:land .55s cubic-bezier(.2,.9,.3,1.2) both}
+@keyframes land{from{transform:scale(1.7) rotate(-24deg);opacity:0}60%{transform:scale(.93) rotate(var(--rot,-8deg));opacity:1}to{transform:scale(1) rotate(var(--rot,-8deg));opacity:.92}}
+.ring{display:grid;place-items:center;width:84px;height:84px;border-radius:50%;border:2px dashed color-mix(in srgb,var(--mute) 55%,transparent);color:var(--mute);font-size:13px;font-weight:600;text-align:center;line-height:1.2}
+.ring.returned{border-color:var(--warn);color:var(--warn)}
+
+/* student */
+.stu{display:grid;grid-template-columns:minmax(0,1fr) minmax(340px,430px);gap:24px 48px;align-items:start}
+.side{position:sticky;top:84px;display:grid;gap:20px}
+.list-head{display:flex;justify-content:space-between;align-items:baseline;gap:12px;padding-bottom:14px}
+.reqs{display:grid;gap:10px;margin-bottom:24px}
+.req{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:12px 20px;padding:16px 18px;border-radius:12px;background:color-mix(in srgb,var(--stamp) 8%,var(--bg));border:1px solid color-mix(in srgb,var(--stamp) 30%,var(--line))}
+.req p{max-width:60ch}
+.req small{display:block;color:var(--mute);font-size:14px;margin-top:2px}
+.entry{display:grid;grid-template-columns:96px minmax(0,1fr);gap:22px;padding:26px 0;border-top:1px solid var(--line)}
+.st-cell{padding-top:4px}
+.entry-head{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:4px 16px}
+.entry h3{font:600 24px/1.15 var(--serif);letter-spacing:-.01em}
+.src{color:var(--mute);font-size:14px;margin-top:4px}
+.blk{margin-top:14px}
+.blk p{max-width:66ch}
+.file-tag{font:400 13px var(--mono);color:var(--mute);margin-left:6px}
+.conf{font-size:14px;color:var(--mute);margin-top:14px}
+.conf strong{color:var(--ink);font-weight:600}
+.note{margin-top:14px;padding:12px 14px;border-radius:8px;font-size:15px;background:color-mix(in srgb,var(--warn) 9%,var(--bg));border:1px solid color-mix(in srgb,var(--warn) 30%,var(--line))}
+.ctl{display:flex;flex-wrap:wrap;gap:0 24px;margin-top:12px}
+.empty{padding:28px;border:1px dashed var(--line);border-radius:12px;color:var(--mute);text-align:center}
+.pp-head{display:flex;justify-content:space-between;align-items:baseline;gap:12px;margin-bottom:12px}
+.share{padding:20px;border-radius:14px;border:1px solid var(--line);background:var(--bg)}
+.share .seg{margin-top:12px}
+.linkrow{display:flex;gap:8px;margin-top:14px}
+.linkrow input{flex:1;min-height:44px;padding:0 12px;border-radius:9px;border:1px solid var(--line);background:var(--panel);font:13.5px var(--mono);color:var(--mute)}
+.dirty{margin:12px 0 10px;font-size:14px;color:var(--warn)}
+.share .hint{margin-top:8px}
+.share hr{border:0;border-top:1px solid var(--line);margin:16px 0 4px}
+
+/* passport object (a physical thing: fixed palette in both themes) */
+.pp{--stamp:#5a3dd8;--pi:#1b2340;--pl:#5a6690;position:relative;padding:12px 12px 12px 20px;border-radius:16px;background:linear-gradient(100deg,#0f2252,var(--cover) 8%,#1c3a82);box-shadow:0 1px 0 rgb(255 255 255/.12) inset,0 18px 40px -22px rgb(15 34 82/.7)}
+.pp::before{content:"";position:absolute;left:9px;top:14px;bottom:14px;width:2px;border-radius:2px;background:rgb(255 255 255/.12)}
+.pp-cover{display:flex;justify-content:space-between;gap:10px;padding:0 4px 9px;color:#c9d4f3;font-size:13px;font-weight:500}
+.pp-page{position:relative;overflow:hidden;border-radius:9px;padding:16px 16px 14px;color:var(--pi);background:linear-gradient(160deg,#f4f7fd 0%,#fbf6f8 55%,#eef6f3 100%);container-type:inline-size}
+.gl{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+.micro{position:absolute;left:0;right:0;top:4px;height:6px;pointer-events:none}
+.pp-top{position:relative;display:flex;justify-content:space-between;gap:10px;font-size:13px;color:var(--pl);margin-bottom:12px}
+.pp-top .mono{color:#b0253a;letter-spacing:.06em}
+.pp-id{position:relative;display:grid;grid-template-columns:86px minmax(0,1fr);gap:16px}
+.photo{position:relative;height:108px;border-radius:6px;overflow:hidden;background:linear-gradient(180deg,#dfe6f6,#c8d3ee);display:grid;place-items:end center}
+.photo span{font:600 34px/1 var(--serif);color:#2d3f74;margin-bottom:14px}
+.photo::after{content:"";position:absolute;left:50%;top:18px;width:38px;height:38px;margin-left:-19px;border-radius:50%;background:#b7c4e6;opacity:.6}
+.photo span{position:relative;z-index:1}
+.pp-f{display:grid;grid-template-columns:1fr 1fr;gap:6px 14px}
+.pp-f div.w{grid-column:1/-1}
+.pp-f dt{font-size:13px;line-height:1.2;color:var(--pl)}
+.pp-f dd{font-weight:600;font-size:15px;line-height:1.3}
+.pp-f dd.name{font:600 19px/1.15 var(--serif)}
+.pp-skills{position:relative;margin-top:14px;border-top:1px solid #d5dbeb}
+.pp-skills li{display:flex;align-items:center;gap:10px;padding:8px 0;border-bottom:1px solid #e1e5f0;font-size:15px}
+.pp-skills .nm{flex:1;font-weight:600}
+.pp-skills .lv{font-size:13px;color:var(--stamp);font-weight:600}
+.pp-skills .ss{flex:none;width:22px;height:22px;border-radius:50%;border:2px solid var(--stamp);box-shadow:inset 0 0 0 2px #fff,inset 0 0 0 3px var(--stamp);opacity:.85;transform:rotate(-8deg)}
+.pp-skills .smp{font-size:13px;color:var(--pl);font-weight:400}
+.pp-none{position:relative;margin-top:14px;padding:14px 0;border-top:1px solid #d5dbeb;color:var(--pl);font-size:14px}
+@container (max-width:380px){.pp-f dt span,.pp-top span[lang]{display:none}.pp-f dd.name{font-size:17px}}
+.mrz{position:relative;margin-top:14px;padding-top:10px;border-top:1px solid #d5dbeb;font:500 min(13px,2.95cqi)/1.5 var(--mono);letter-spacing:.02em;color:#2a3352;white-space:pre;overflow:hidden}
+
+/* recruiter view */
+.rv{display:grid;grid-template-columns:minmax(320px,430px) minmax(0,1fr);gap:32px 48px;align-items:start}
+.rv-side{position:sticky;top:84px;display:grid;gap:16px}
+.rv-head p{color:var(--mute);margin-top:8px;max-width:62ch}
+.rv-head .valid{font-size:14px}
+.visas{display:grid;gap:20px}
+.visa{--stamp:#5a3dd8;position:relative;overflow:hidden;padding:26px 26px 24px;border-radius:14px;color:#1b2340;background:#fbfbfe;border:1px solid #dde2ef}
+.visa .wv{position:absolute;left:0;right:0;top:0;width:100%;height:92px;pointer-events:none}
+.visa-head{position:relative;padding-right:132px;min-height:112px}
+.visa-kind{font-size:14px;color:#5a6690}
+.visa h2{font:600 30px/1.1 var(--serif);letter-spacing:-.015em;margin:4px 0 10px}
+.visa .lvl{white-space:normal;flex-wrap:wrap;color:#5a3dd8}
+.visa .lvl span{font-weight:400;color:#5a6690}
+.visa-stamp{position:absolute;right:20px;top:18px}
+.visa .blk{margin-top:18px}
+.visa h3{font-size:14px;font-weight:600;color:#5a6690;margin-bottom:4px}
+.visa .sample{background:#f1f3f9;border-color:#dde2ef}
+.visa .ctx{font-size:14px;color:#5a6690;margin-top:4px}
+.ask{margin-top:18px;padding:14px 16px;border-radius:10px;background:#efeafd}
+.ask h3{color:#4a32b8}
+.ask p{font-size:17px;font-weight:500}
+.visa .conf{color:#5a6690}
+.visa .conf strong{color:#1b2340}
+.verify{padding:16px 18px;border-radius:12px;border:1px solid var(--line);font-size:14px;color:var(--mute)}
+.verify strong{color:var(--ink)}
+.gone{max-width:560px;margin:10vh auto;text-align:center}
+.gone p{color:var(--mute);margin:12px auto 24px;max-width:46ch}
+
+/* hse */
+.figs{display:grid;grid-template-columns:repeat(auto-fit,minmax(10em,1fr));gap:1px;background:var(--line);border:1px solid var(--line);border-radius:12px;overflow:hidden;margin-bottom:28px}
+.fig{background:var(--bg);padding:16px 18px}
+.fig b{display:block;font:600 30px/1.1 var(--serif);font-variant-numeric:tabular-nums;white-space:nowrap}
+.fig span{font-size:14px;color:var(--mute)}
+.figs-note{font-size:13px;color:var(--mute);margin:-20px 0 24px}
+.hse{display:grid;grid-template-columns:minmax(0,.85fr) minmax(0,1.15fr);gap:24px 40px;align-items:start}
+.queue{display:grid;gap:8px}
+.qi{display:grid;grid-template-columns:auto minmax(0,1fr);gap:4px 12px;width:100%;text-align:left;padding:14px 16px;border-radius:12px;border:1px solid var(--line);background:var(--bg);cursor:pointer}
+.qi:hover{background:var(--panel)}
+.qi[aria-current=true]{border-color:var(--btn);box-shadow:0 0 0 1px var(--btn)}
+.qi .av{width:32px;height:32px;font-size:12px;grid-row:span 2}
+.qi strong{font-size:16px}
+.qi>span:not(.av){font-size:14px;color:var(--mute)}
+.rev{padding:24px;border-radius:14px;border:1px solid var(--line);position:sticky;top:84px}
+.rev h2{font:600 30px/1.1 var(--serif);margin:4px 0 2px}
+.levels{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.levels legend{grid-column:1/-1}
+.lv-opt{position:relative;display:grid;gap:4px;padding:12px 14px;border-radius:10px;border:1px solid var(--line);cursor:pointer}
+.lv-opt input{position:absolute;opacity:0}
+.lv-opt:has(input:checked){border-color:var(--stamp);background:color-mix(in srgb,var(--stamp) 8%,var(--bg))}
+.lv-opt:has(input:focus-visible){outline:2px solid var(--stamp);outline-offset:2px}
+.lv-opt b{display:flex;align-items:center;gap:8px;font-size:15px}
+.lv-opt small{font-size:13px;color:var(--mute);line-height:1.35}
+.ret{margin-top:16px;font-size:15px}
+.ret summary{cursor:pointer;color:var(--mute);min-height:32px}
+.ret .btn{margin-top:10px}
+.done{display:grid;grid-template-columns:auto minmax(0,1fr);gap:20px;align-items:center}
+.done p{color:var(--mute);margin:6px 0 16px}
+
+/* employer */
+.emp{display:grid;grid-template-columns:260px minmax(0,1fr);gap:24px 40px;align-items:start}
+.filters{position:sticky;top:84px}
+.chips{display:flex;flex-wrap:wrap;gap:6px}
+.chip{min-height:38px;padding:0 13px;border-radius:19px;border:1px solid var(--line);background:var(--bg);font-size:14px;font-weight:500;cursor:pointer}
+.chip[aria-pressed=true]{background:var(--btn);border-color:var(--btn);color:var(--btn-ink)}
+.res-head{display:flex;justify-content:space-between;align-items:baseline;gap:12px;padding-bottom:12px}
+.cand{display:grid;grid-template-columns:44px minmax(0,1fr) auto;gap:6px 16px;align-items:center;padding:18px 0;border-top:1px solid var(--line)}
+.cand .av{width:44px;height:44px}
+.cand h3{font-size:17px;font-weight:600}
+.cand .prog{font-size:14px;color:var(--mute)}
+.cand .sk{grid-column:2/-1;display:flex;flex-wrap:wrap;gap:6px 14px;font-size:14px}
+.cand .sk span{display:inline-flex;align-items:center;gap:6px;white-space:nowrap}
+.cand .sk span.hit{font-weight:600}
+.cand .act{text-align:right;font-size:14px;color:var(--mute)}
+.plan{margin-top:20px;font-size:14px;color:var(--mute)}
+
+/* dialog, toast, footer */
+dialog{width:min(620px,calc(100% - 24px));max-height:calc(100% - 24px);padding:24px;border:1px solid var(--line);border-radius:16px;background:var(--bg);color:var(--ink);box-shadow:0 30px 80px -20px rgb(0 0 0/.45)}
+dialog::backdrop{background:rgb(13 19 34/.5)}
+.dlg-head{display:flex;justify-content:space-between;align-items:center;gap:12px}
+.dlg-head h2{font:600 28px/1.1 var(--serif)}
+.x{width:44px;height:44px;border-radius:10px;border:0;background:none;font-size:26px;line-height:1;color:var(--mute);cursor:pointer}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:0 12px}
+.toast{position:fixed;left:50%;bottom:20px;z-index:50;transform:translateX(-50%);display:flex;align-items:center;gap:16px;max-width:calc(100% - 32px);padding:12px 12px 12px 18px;border-radius:12px;background:#131a2c;color:#fff;font-size:15px;box-shadow:0 12px 30px -10px rgb(0 0 0/.5)}
+.toast button{min-height:36px;padding:0 12px;border-radius:8px;border:1px solid rgb(255 255 255/.25);background:none;color:#fff;font-weight:600;cursor:pointer}
+footer{border-top:1px solid var(--line);padding:18px max(4vw,16px);display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:10px;font-size:14px;color:var(--mute)}
+
+@media(max-width:980px){
+.stu,.rv,.hse,.emp{grid-template-columns:minmax(0,1fr)}
+.side{display:contents}
+.pp-wrap{order:-1}
+.share{order:2}
+.rv-side,.rev,.filters{position:static}
+}
+@media(max-width:720px){
+.views{order:3;width:100%}
+.views a{flex:1;justify-content:center;padding:0 8px}
+.who span:last-child{display:none}
+}
+@media(max-width:600px){
+.entry{grid-template-columns:64px minmax(0,1fr);gap:14px}
+.entry .stamp{width:64px;height:64px}
+.ring{width:62px;height:62px;font-size:12px}
+.visa{padding:20px 18px}
+.visa-head{padding-right:92px;min-height:90px}
+.visa-stamp svg{width:84px;height:84px}
+.two,.levels{grid-template-columns:minmax(0,1fr)}
+.cand{grid-template-columns:44px minmax(0,1fr)}
+.cand .act{grid-column:2;text-align:left}
+.pp-id{grid-template-columns:70px minmax(0,1fr);gap:12px}
+.photo{height:90px}
+}
+@media(prefers-reduced-motion:reduce){.land .stamp{animation:none}.sw .tr,.sw .tr::after{transition:none}}
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false"><defs id="defs"></defs></svg>
+
+<header class="bar">
+ <a class="brand" href="#student" aria-label="DegreeOS home">
+  <svg width="22" height="28" viewBox="0 0 22 28" aria-hidden="true"><rect x="1" y="1" width="20" height="26" rx="3.5" fill="#173070"/><circle cx="11" cy="12" r="5" fill="none" stroke="#c9d4f3" stroke-width="1.4"/><path d="M6 12h10M11 7c-2.4 3-2.4 7 0 10M11 7c2.4 3 2.4 7 0 10" fill="none" stroke="#c9d4f3" stroke-width="1"/><path d="M6 21.5h10" stroke="#c9d4f3" stroke-width="1.4" stroke-linecap="round"/></svg>
+  DegreeOS
+ </a>
+ <nav class="views" id="views" aria-label="Demo views">
+  <a href="#student" data-v="student">Student</a>
+  <a href="#hse" data-v="hse">HSE</a>
+  <a href="#employer" data-v="employer">Employer</a>
+ </nav>
+ <div class="who" id="who"></div>
+</header>
+
+<main class="wrap" id="v-student" hidden>
+ <div class="title">
+  <div><h1>Your skills passport</h1><p id="stu-sub"></p></div>
+  <button class="btn" type="button" data-act="add">Add evidence</button>
+ </div>
+ <div class="reqs" id="reqs"></div>
+ <div class="stu">
+  <section aria-labelledby="list-h">
+   <div class="list-head"><h2 id="list-h">Skill cards</h2><span class="hint">Switch on what recruiters should see</span></div>
+   <div id="entries"></div>
+  </section>
+  <div class="side">
+   <section class="pp-wrap" aria-labelledby="pp-h">
+    <div class="pp-head"><h2 id="pp-h">What recruiters see</h2><span class="hint" id="pp-count"></span></div>
+    <div id="pp-mini"></div>
+   </section>
+   <section class="share" aria-labelledby="share-h">
+    <h2 id="share-h">Share</h2>
+    <label class="field">Applying for<input id="role" type="text" autocomplete="off" maxlength="60"></label>
+    <fieldset class="seg" id="days"><legend>Link works for</legend>
+     <label><input type="radio" name="days" value="7"><span>7 days</span></label>
+     <label><input type="radio" name="days" value="30"><span>30 days</span></label>
+     <label><input type="radio" name="days" value="90"><span>90 days</span></label>
+    </fieldset>
+    <div id="link-box"></div>
+    <hr>
+    <label class="sw"><input type="checkbox" role="switch" id="disc"><span class="tr" aria-hidden="true"></span>Let employers find me in search</label>
+    <p class="hint">Employers see your programme and confirmed skill levels. Your evidence opens only after you approve their request.</p>
+   </section>
+  </div>
+ </div>
+</main>
+
+<main class="wrap" id="v-hse" hidden>
+ <div class="title"><div><h1>Verification queue</h1><p>Check each claim against course or event records, set the level against the rubric, and stamp it. Only stamped skills can go into a passport.</p></div></div>
+ <div class="figs" id="figs"></div>
+ <p class="figs-note">Sample figures for the demo term.</p>
+ <div class="hse">
+  <section aria-labelledby="q-h"><div class="list-head"><h2 id="q-h">Waiting for review</h2><span class="hint" id="q-count"></span></div><div class="queue" id="queue"></div></section>
+  <section aria-label="Review" id="review"></section>
+ </div>
+</main>
+
+<main class="wrap" id="v-employer" hidden>
+ <div class="title"><div><h1>Find interns with proven skills</h1><p id="emp-sub"></p></div></div>
+ <div class="emp">
+  <aside class="filters" aria-label="Filters">
+   <h2>Skills needed</h2>
+   <p class="hint" style="margin:4px 0 12px">Students must have every skill you pick.</p>
+   <div class="chips" id="chips"></div>
+   <fieldset class="seg" id="minlvl"><legend>Lowest confirmed level</legend>
+    <label><input type="radio" name="minlvl" value="1"><span>Any</span></label>
+    <label><input type="radio" name="minlvl" value="2"><span>Working</span></label>
+    <label><input type="radio" name="minlvl" value="3"><span>Proficient</span></label>
+   </fieldset>
+   <p class="plan">Every skill here was stamped by HSE after checking the student's own work. Sample plan: 40 unlocks a term.</p>
+  </aside>
+  <section aria-labelledby="res-h"><div class="res-head"><h2 id="res-h">Students</h2><span class="hint" id="res-count"></span></div><div id="results"></div></section>
+ </div>
+</main>
+
+<main class="wrap" id="v-passport" hidden></main>
+
+<footer id="foot"><span>Demo prototype. Students, companies, staff and figures are sample data.</span><button class="btn link" type="button" data-act="reset">Reset demo</button></footer>
+
+<dialog id="dlg" aria-labelledby="dlg-h">
+ <form id="dlg-form" novalidate>
+  <div class="dlg-head"><h2 id="dlg-h">Add evidence</h2><button type="button" class="x" data-act="close" aria-label="Close">×</button></div>
+  <p class="hint">HSE checks it against course or event records. Once stamped, you can put it in your passport.</p>
+  <fieldset class="seg"><legend>Where it comes from</legend>
+   <label><input type="radio" name="kind" value="Course project" checked><span>Course project</span></label>
+   <label><input type="radio" name="kind" value="Hackathon"><span>Hackathon</span></label>
+   <label><input type="radio" name="kind" value="Case competition"><span>Case competition</span></label>
+  </fieldset>
+  <div class="two">
+   <label class="field">Skill<input id="f-skill" list="skill-list" autocomplete="off" maxlength="40"></label>
+   <label class="field">Project title<input id="f-title" autocomplete="off" maxlength="60"></label>
+  </div>
+  <datalist id="skill-list"></datalist>
+  <label class="field">Course or event, team size<input id="f-ctx" autocomplete="off" maxlength="80" placeholder="Customer Analytics course, solo"></label>
+  <label class="field">File<input id="f-file" type="file" accept=".pdf,.docx,.xlsx,.pptx,.pbix,.sql,.ipynb,.txt,.csv"></label>
+  <p class="hint" id="f-file-name"></p>
+  <label class="field">What you did yourself <span class="count" id="c-contrib"></span><textarea id="f-contrib" maxlength="400" rows="3" placeholder="Name your part, and say which parts were teammates'"></textarea></label>
+  <label class="field">Work sample <span class="count" id="c-ex"></span><textarea id="f-ex" maxlength="600" rows="4" placeholder="Paste a paragraph, formula or short query from the file"></textarea></label>
+  <label class="check"><input type="checkbox" id="f-code">Show the sample as code</label>
+  <p class="err" id="f-err" role="alert"></p>
+  <div class="row end" style="margin-top:20px"><button type="button" class="btn ghost" data-act="close">Cancel</button><button class="btn" type="submit" id="f-submit">Send to HSE</button></div>
+ </form>
+</dialog>
+
+<div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
+
+<script>
+{
+'use strict';
+const KEY = 'degreeos-v3';
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const clone = o => JSON.parse(JSON.stringify(o));
+const LEVELS = ['', 'Foundational', 'Working', 'Proficient', 'Advanced'];
+const RUBRIC = ['', 'Completed with guidance; parts of the result needed correction.', 'Correct result on a standard task, done independently.', 'Correct and well structured; explains the choices and the limits.', 'Goes beyond the brief; could teach the method to others.'];
+const QUESTIONS = {
+ 'Power BI': 'How does your churn measure treat a customer who leaves and comes back in the same month?',
+ 'Financial modelling': 'Which input moves the valuation most, and how did you pick its value?',
+ 'Customer interviews': 'How did you keep your interview questions from leading the answer?'
+};
+const DEFAULT_Q = 'Walk me through one decision you made in this work and what you would change now.';
+const now = new Date();
+const iso = d => new Date(d.getTime() - d.getTimezoneOffset() * 6e4).toISOString().slice(0, 10);
+const TODAY = iso(now);
+const addDays = n => iso(new Date(now.getTime() + n * 864e5));
+const fmt = s => s ? new Date(s + 'T12:00:00').toLocaleDateString('en-GB', {day: 'numeric', month: 'short', year: 'numeric'}) : '';
+const dots = s => s.split('-').reverse().join('.');
+const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
+
+const SEED = {
+ v: 3,
+ student: {given: 'Alex', surname: 'Morgan', programme: 'BSc Business Management, year 3', doc: 'DG4071823'},
+ cards: [
+  {id: 'c1', skill: 'Excel data analysis', kind: 'Course project', title: 'Retail sales analysis', context: 'Business Analytics course, team of 4', file: 'retail-sales-analysis.xlsx',
+   contribution: 'Cleaned 14 months of point-of-sale data (52,000 rows), built the region-by-month pivot table and wrote the regional comparison.',
+   excerpt: 'After removing 1,204 duplicate receipts, the West region brings 38% of revenue from 29% of stores, so its revenue per store is 1.3× the network average.',
+   status: 'verified', level: 3, verifier: 'Irina Volkova, course lead', verifiedOn: '2026-11-14',
+   question: 'How did you tell duplicate receipts apart from genuine repeat purchases?', share: true, sample: true},
+  {id: 'c2', skill: 'Market sizing', kind: 'Case competition', title: 'Plant-based milk entry plan', context: 'GSB Case Cup, autumn 2026 semifinal, team of 4', file: 'case-cup-deck.pptx',
+   contribution: 'Built the bottom-up market model and defended it in the jury Q&A. The go-to-market slides were a teammate’s.',
+   excerpt: '4.1M Moscow households × 11% plant-milk buyers × 2.3 L a month × ₽210 per litre ≈ ₽2.6 bn a year.',
+   status: 'verified', level: 3, verifier: 'Case Cup jury, chaired by Pavel Orlov', verifiedOn: '2026-10-30',
+   question: 'Which assumption moves the ₽2.6 bn figure the most, and how would you test it?', share: true, sample: false},
+  {id: 'c3', skill: 'SQL', kind: 'Hackathon', title: 'Delivery app retention', context: 'HSE Data Hackathon, 48 hours, team of 3', file: 'retention.sql',
+   contribution: 'Wrote the cohort retention queries in PostgreSQL. A teammate built the dashboard on top of them.',
+   excerpt: "SELECT date_trunc('month', first_order) AS cohort,\n       months_since_first,\n       count(DISTINCT user_id) AS active_users\nFROM orders_with_cohort\nGROUP BY 1, 2\nORDER BY 1, 2;", code: true,
+   status: 'verified', level: 2, verifier: 'Hackathon mentors, HSE Faculty of Computer Science', verifiedOn: '2026-09-21',
+   question: 'Why count distinct users rather than orders when measuring retention?', share: true, sample: true},
+  {id: 'c4', skill: 'Power BI', kind: 'Course project', title: 'Churn by customer segment', context: 'Customer Analytics course, solo', file: 'churn-dashboard.pbix',
+   contribution: 'Built the dashboard end to end: the data model, DAX measures for monthly churn, and a drill-down by segment.',
+   excerpt: 'Churn rate =\nDIVIDE ( [Customers lost], [Customers at start of month] )', code: true,
+   status: 'pending', submitted: '2026-11-26', share: false, sample: false}
+ ],
+ others: [
+  {id: 'o1', student: 'Dmitry Kovalev', skill: 'Financial modelling', kind: 'Course project', title: 'DCF for a regional retailer', context: 'Corporate Finance course, team of 3', file: 'dcf-model.xlsx',
+   contribution: 'Built the three-statement model and the WACC calculation. The market research section was a teammate’s.',
+   excerpt: 'WACC = 0.62 × 21.5% + 0.38 × 14.0% × (1 − 25%) ≈ 17.3%', submitted: '2026-11-25'},
+  {id: 'o2', student: 'Sofia Lebedeva', skill: 'Customer interviews', kind: 'Case competition', title: 'Bank app onboarding redesign', context: 'Banking case championship final, team of 5', file: 'interview-notes.docx',
+   contribution: 'Ran 12 of the team’s 20 customer interviews and coded the transcripts.',
+   excerpt: '9 of 12 people I interviewed dropped off at the selfie ID step; 7 of those 9 blamed poor lighting.', submitted: '2026-11-27'}
+ ],
+ requests: [{id: 'r1', company: 'Arbor Bank', role: 'Risk Analytics Intern', status: 'pending', date: '2026-11-27'}],
+ link: {published: false, code: '', expires: '', role: 'Business Analyst Intern', days: 30},
+ revoked: [],
+ discoverable: true,
+ credits: 12,
+ empReq: {},
+ stats: {verified: 214, unlocks: 37}
+};
+
+const POOL = [
+ {id: 'p1', init: 'MS', prog: 'BSc Economics, year 4', skills: [['SQL', 3], ['Python', 2], ['Market sizing', 2]]},
+ {id: 'p2', init: 'KT', prog: 'BSc Business Management, year 2', skills: [['Excel data analysis', 2], ['Customer interviews', 3]]},
+ {id: 'p3', init: 'RA', prog: 'MSc Marketing, year 1', skills: [['Power BI', 3], ['Market sizing', 3], ['Excel data analysis', 4]]},
+ {id: 'p4', init: 'DK', prog: 'BSc Finance, year 3', skills: [['Financial modelling', 3], ['Excel data analysis', 3]]},
+ {id: 'p5', init: 'VN', prog: 'BSc Data Science, year 3', skills: [['Python', 4], ['SQL', 4]]},
+ {id: 'p6', init: 'EG', prog: 'BSc Business Management, year 4', skills: [['Excel data analysis', 1], ['Market sizing', 2]]}
+];
+
+function load() {
+ try { const v = JSON.parse(localStorage.getItem(KEY)); if (v && v.v === 3) return v; } catch (e) {}
+ return clone(SEED);
+}
+function save() { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) {} }
+
+let S = load();
+let landing = null, hseSel = null, hseDone = null, editing = null, lastSnap = null, toastTimer = null, stampN = 0;
+const empSkills = new Set(['Excel data analysis']);
+let empMin = 2;
+
+/* ---------- drawing: guilloche, stamps, MRZ ---------- */
+const gcd = (a, b) => b ? gcd(b, a % b) : a;
+function rose(R, r, d, cx, cy) {
+ const loops = r / gcd(R, r), N = loops * 96, k = (R - r) / r;
+ let p = '';
+ for (let i = 0; i <= N; i++) {
+  const t = i / N * 2 * Math.PI * loops;
+  const x = cx + (R - r) * Math.cos(t) + d * Math.cos(k * t);
+  const y = cy + (R - r) * Math.sin(t) - d * Math.sin(k * t);
+  p += (i ? 'L' : 'M') + x.toFixed(1) + ' ' + y.toFixed(1);
+ }
+ return p;
+}
+function waves() {
+ let out = '';
+ for (let i = 0; i < 24; i++) {
+  let p = '';
+  for (let x = 0; x <= 400; x += 4) {
+   const y = 4 + i * 3.6 + 5 * Math.sin(x / 23 + i * .38) + 2.2 * Math.sin(x / 8.5 - i * .2);
+   p += (x ? 'L' : 'M') + x + ' ' + y.toFixed(1);
+  }
+  out += `<path d="${p}" stroke="${i % 2 ? '#d9a3bd' : '#9db1dc'}"/>`;
+ }
+ return out;
+}
+function buildDefs() {
+ const blue = [[120, 44, 52], [120, 44, 40], [132, 48, 30]], pink = [[110, 40, 64], [126, 46, 22]];
+ const g1 = blue.map(([R, r, d]) => `<path d="${rose(R, r, d, 318, 92)}" stroke="#8fa6d8"/>`).join('');
+ const g2 = pink.map(([R, r, d]) => `<path d="${rose(R, r, d, 318, 92)}" stroke="#dc9dba"/>`).join('');
+ const micro = 'DEGREEOS SKILLS PASSPORT HSE GRADUATE SCHOOL OF BUSINESS '.repeat(6);
+ $('#defs').innerHTML =
+  `<g id="g-rose" fill="none" stroke-width=".5" opacity=".38">${g1}${g2}</g>` +
+  `<g id="g-wave" fill="none" stroke-width=".6" opacity=".6">${waves()}</g>` +
+  `<text id="g-micro" x="0" y="4.5" font-size="4.6" font-family="Onest, sans-serif" fill="#9aabd3" letter-spacing=".4">${micro}</text>`;
+}
+function stampSVG(level, date, size, rot) {
+ const id = 'arc' + (++stampN);
+ return `<svg class="stamp" style="--rot:${rot}deg" width="${size}" height="${size}" viewBox="0 0 120 120" role="img" aria-label="Stamped by HSE: ${LEVELS[level]}, ${fmt(date)}">
+<defs><path id="${id}" d="M60 60m-42 0a42 42 0 1 1 84 0a42 42 0 1 1-84 0"/></defs>
+<g fill="none" stroke="currentColor"><circle cx="60" cy="60" r="56.5" stroke-width="3"/><circle cx="60" cy="60" r="51" stroke-width="1"/><circle cx="60" cy="60" r="34" stroke-width="1.2"/></g>
+<g fill="currentColor" font-family="Onest, sans-serif" font-weight="600">
+<text font-size="8.4" textLength="255" lengthAdjust="spacing"><textPath href="#${id}">HSE GRADUATE SCHOOL OF BUSINESS • VERIFIED •</textPath></text>
+<text x="60" y="57" text-anchor="middle" font-size="9.5" textLength="${level === 1 ? 56 : level === 2 ? 46 : 54}" lengthAdjust="spacingAndGlyphs">${LEVELS[level].toUpperCase()}</text>
+<path d="M44 63h32" stroke="currentColor" stroke-width=".8"/>
+<text x="60" y="74" text-anchor="middle" font-size="8.6" font-family="IBM Plex Mono, monospace" font-weight="500">${dots(date)}</text>
+</g></svg>`;
+}
+const rotFor = id => -13 + ([...id].reduce((a, c) => a + c.charCodeAt(0), 0) % 9);
+const CV = c => c === '<' ? 0 : /\d/.test(c) ? +c : c.charCodeAt(0) - 55;
+const cd = s => String([...s].reduce((a, c, i) => a + CV(c) * [7, 3, 1][i % 3], 0) % 10);
+const ymd = s => s.slice(2, 4) + s.slice(5, 7) + s.slice(8, 10);
+function mrz(cards, expires) {
+ const st = S.student, pad = (s, n) => (s + '<'.repeat(n)).slice(0, n), up = s => s.toUpperCase().replace(/[^A-Z]/g, '<');
+ const l1 = pad('SP<HSE' + up(st.surname) + '<<' + up(st.given), 44);
+ const issued = cards.map(c => c.verifiedOn).sort().pop() || TODAY;
+ const doc = st.doc, a = ymd(issued), b = ymd(expires || addDays(S.link.days)), opt = pad('SKILLS' + cards.length, 14);
+ const core = doc + cd(doc) + 'GSB' + a + cd(a) + '<' + b + cd(b) + opt + cd(opt);
+ return l1 + '\n' + core + cd(doc + cd(doc) + a + cd(a) + b + cd(b) + opt + cd(opt));
+}
+
+/* ---------- derived data ---------- */
+const verified = () => S.cards.filter(c => c.status === 'verified');
+const codeNow = () => S.cards.map(c => c.status === 'verified' && c.share ? (c.sample ? '2' : '1') : '0').join('');
+function cardsFor(code) {
+ return [...code].map((ch, i) => {
+  if (ch === '0') return null;
+  const c = S.cards[i] || SEED.cards[i];
+  return c && c.status === 'verified' ? {...c, sample: ch === '2'} : null;
+ }).filter(Boolean);
+}
+const linkHash = code => `passport-${S.student.doc.toLowerCase()}-${code}`;
+const meter = n => `<span class="meter" aria-hidden="true">${[1, 2, 3, 4].map(i => `<i class="${i <= n ? 'on' : ''}"></i>`).join('')}</span>`;
+const sampleHTML = c => c.code ? `<pre class="sample">${esc(c.excerpt)}</pre>` : `<blockquote class="sample">${esc(c.excerpt)}</blockquote>`;
+
+function dataPage(cards, expires) {
+ const st = S.student;
+ const f = (ru, en, v, cls = '', dd = '') => `<div class="${cls}"><dt><span lang="ru">${ru} / </span>${en}</dt><dd class="${dd}">${esc(v)}</dd></div>`;
+ const list = cards.length
+  ? `<ul class="pp-skills">${cards.map(c => `<li><span class="ss" aria-hidden="true"></span><span class="nm">${esc(c.skill)}${c.sample ? ' <span class="smp">with work sample</span>' : ''}</span><span class="lv">${LEVELS[c.level]}</span></li>`).join('')}</ul>`
+  : `<p class="pp-none">No skills switched on yet. Switch on a stamped card to add it here.</p>`;
+ return `<div class="pp">
+ <div class="pp-cover"><span>HSE Graduate School of Business</span><span>DegreeOS</span></div>
+ <div class="pp-page">
+  <svg class="gl" viewBox="0 0 400 260" preserveAspectRatio="xMaxYMin slice" aria-hidden="true"><use href="#g-rose"/></svg>
+  <svg class="micro" viewBox="0 0 400 6" preserveAspectRatio="xMinYMid slice" aria-hidden="true"><use href="#g-micro"/></svg>
+  <div class="pp-top"><span><span lang="ru">Паспорт навыков / </span>Skills passport</span><span class="mono">${esc(st.doc)}</span></div>
+  <div class="pp-id">
+   <div class="photo" aria-hidden="true"><span>${esc(st.given[0] + st.surname[0])}</span></div>
+   <dl class="pp-f">
+    ${f('Фамилия', 'Surname', st.surname, '', 'name')}${f('Имя', 'Given names', st.given, '', 'name')}
+    ${f('Программа', 'Programme', st.programme, 'w')}
+    ${f('Выдан', 'Issued by', 'HSE GSB')}${f('Действителен до', 'Valid until', fmt(expires || addDays(S.link.days)))}
+   </dl>
+  </div>
+  ${list}
+  <div class="mrz" aria-label="Machine-readable zone">${esc(mrz(cards, expires))}</div>
+ </div>
+</div>`;
+}
+
+/* ---------- views ---------- */
+function renderStudent() {
+ const v = verified().length, p = S.cards.filter(c => c.status === 'pending').length, r = S.cards.filter(c => c.status === 'returned').length;
+ $('#stu-sub').textContent = `${plural(v, 'skill')} stamped by HSE` + (p ? `, ${p} waiting for review` : '') + (r ? `, ${r} returned for changes` : '') + '. Recruiters see only the cards you switch on.';
+
+ const pend = S.requests.filter(q => q.status === 'pending');
+ $('#reqs').innerHTML = pend.map(q => `<div class="req"><p><strong>${esc(q.company)}</strong> asked to open your passport for the ${esc(q.role)} role.<small>They already see your programme and stamped skill levels. Approving shows them the cards you have switched on.</small></p>
+  <div class="row"><button class="btn sm" type="button" data-act="approve" data-id="${q.id}">Approve</button><button class="btn ghost sm" type="button" data-act="decline" data-id="${q.id}">Decline</button></div></div>`).join('');
+
+ $('#entries').innerHTML = S.cards.map(c => {
+  const ok = c.status === 'verified';
+  const stamp = ok
+   ? `<div class="st-cell${landing === c.id ? ' land' : ''}">${stampSVG(c.level, c.verifiedOn, 92, rotFor(c.id))}</div>`
+   : `<div class="st-cell"><span class="ring ${c.status}">${c.status === 'returned' ? 'Returned' : 'With HSE'}</span></div>`;
+  const foot = ok
+   ? `<p class="conf">Stamped by <strong>${esc(c.verifier)}</strong> on ${fmt(c.verifiedOn)}.</p>
+     <div class="ctl"><label class="sw"><input type="checkbox" role="switch" data-act="share" data-id="${c.id}"${c.share ? ' checked' : ''}><span class="tr" aria-hidden="true"></span>Show in passport</label>
+     <label class="sw"><input type="checkbox" role="switch" data-act="sample" data-id="${c.id}"${c.sample ? ' checked' : ''}${c.share ? '' : ' disabled'}><span class="tr" aria-hidden="true"></span>Include work sample</label></div>`
+   : c.status === 'returned'
+    ? `<div class="note"><strong>HSE returned this:</strong> ${esc(c.note)}</div><div class="row" style="margin-top:12px"><button class="btn sm" type="button" data-act="edit" data-id="${c.id}">Edit and resend</button></div>`
+    : `<p class="conf">Sent to HSE on ${fmt(c.submitted)}. You can share it once it is stamped.</p><div class="row" style="margin-top:10px"><button class="btn ghost sm" type="button" data-act="edit" data-id="${c.id}">Edit</button></div>`;
+  return `<article class="entry" id="e-${c.id}">${stamp}<div>
+   <div class="entry-head"><h3>${esc(c.skill)}</h3>${ok ? `<span class="lvl">${meter(c.level)}${LEVELS[c.level]}</span>` : ''}</div>
+   <p class="src">${esc(c.kind)}: ${esc(c.title)}. ${esc(c.context)}.</p>
+   <div class="blk"><h4>What I did myself</h4><p>${esc(c.contribution)}</p></div>
+   <div class="blk"><h4>Work sample${c.file ? `<span class="file-tag">${esc(c.file)}</span>` : ''}</h4>${sampleHTML(c)}</div>
+   ${ok ? `<div class="blk"><h4>Question for the interview</h4><p>${esc(c.question)}</p></div>` : ''}
+   ${foot}</div></article>`;
+ }).join('') || `<p class="empty">No evidence yet. Add a class project, hackathon or case competition to start.</p>`;
+
+ const cur = codeNow(), shown = cardsFor(cur), L = S.link;
+ $('#pp-count').textContent = `${shown.length} of ${plural(v, 'stamped skill')}`;
+ $('#pp-mini').innerHTML = dataPage(shown, L.published ? L.expires : '');
+
+ const role = $('#role');
+ if (document.activeElement !== role) role.value = L.role;
+ document.querySelectorAll('[name=days]').forEach(i => { i.checked = +i.value === L.days; });
+ $('#disc').checked = S.discoverable;
+
+ let box;
+ if (!L.published) {
+  box = shown.length
+   ? `<button class="btn wide" type="button" data-act="publish" style="margin-top:18px">Publish passport</button><p class="hint">Creates a private link. Only people you send it to can open it, until it expires or you revoke it.</p>`
+   : `<button class="btn wide" type="button" disabled style="margin-top:18px">Publish passport</button><p class="hint">Switch on at least one stamped skill to publish.</p>`;
+ } else {
+  const url = location.href.split('#')[0] + '#' + linkHash(L.code);
+  const dirty = cur !== L.code;
+  box = `<div class="linkrow"><input id="link-url" readonly value="${esc(url)}" aria-label="Passport link"><button class="btn ghost" type="button" data-act="copy">Copy</button></div>
+   <p class="hint">Live until ${fmt(L.expires)}.</p>
+   ${dirty ? (shown.length ? `<p class="dirty">You changed what is on show. People with the link still see the old version until you update it.</p><button class="btn wide" type="button" data-act="publish">Update link</button>` : `<p class="dirty">Nothing is switched on. Switch a card back on, or revoke the link.</p>`) : ''}
+   <div class="row" style="margin-top:12px"><a class="btn ghost" href="#${linkHash(L.code)}">Open as a recruiter</a><button class="btn link danger" type="button" data-act="revoke">Revoke link</button></div>`;
+ }
+ $('#link-box').innerHTML = box;
+}
+
+function queue() {
+ return [
+  ...S.cards.filter(c => c.status === 'pending').map(c => ({...c, student: S.student.given + ' ' + S.student.surname, own: true})),
+  ...S.others.map(o => ({...o, own: false}))
+ ].sort((a, b) => a.submitted < b.submitted ? -1 : 1);
+}
+const initials = n => n.split(' ').map(w => w[0]).join('').slice(0, 2);
+
+function renderHSE() {
+ const q = queue(), share = S.stats.unlocks * 3000 * .4;
+ $('#figs').innerHTML = [
+  [q.length, 'waiting for review'],
+  [S.stats.verified, 'skills stamped this term'],
+  [S.stats.unlocks, 'employer unlocks'],
+  ['₽' + share.toLocaleString('en-GB'), 'HSE share of access fees (40% of ₽3,000 an unlock)']
+ ].map(([b, s]) => `<div class="fig"><b>${esc(b)}</b><span>${esc(s)}</span></div>`).join('');
+ $('#q-count').textContent = q.length ? 'Oldest first' : '';
+ if (!q.some(i => i.id === hseSel)) hseSel = hseDone ? null : (q[0] && q[0].id);
+ $('#queue').innerHTML = q.map(i => `<button class="qi" type="button" data-act="pick" data-id="${i.id}" aria-current="${i.id === hseSel && !hseDone}">
+  <span class="av${i.own ? '' : ' alt'}" aria-hidden="true">${esc(initials(i.student))}</span>
+  <strong>${esc(i.student)}: ${esc(i.skill)}</strong>
+  <span>${esc(i.kind)}, sent ${fmt(i.submitted)}</span></button>`).join('') || `<p class="empty">The queue is clear. New submissions appear here when students send evidence.</p>`;
+
+ const rev = $('#review');
+ if (hseDone) {
+  rev.innerHTML = `<div class="rev"><div class="done"><div class="land">${stampSVG(hseDone.level, TODAY, 120, -9)}</div>
+   <div><h2>Stamped</h2><p>${esc(hseDone.skill)} is confirmed for ${esc(hseDone.student)} at ${LEVELS[hseDone.level]} level. ${hseDone.own ? 'It now appears on their list of shareable skills.' : 'The student has been notified.'}</p>
+   ${q.length ? `<button class="btn" type="button" data-act="pick" data-id="${q[0].id}">Review next</button>` : `<p class="hint">Nothing else is waiting.</p>`}</div></div></div>`;
+  return;
+ }
+ const i = q.find(x => x.id === hseSel);
+ if (!i) { rev.innerHTML = ''; return; }
+ rev.innerHTML = `<div class="rev">
+  <p class="hint">${esc(i.student)} sent this on ${fmt(i.submitted)}</p>
+  <h2>${esc(i.skill)}</h2>
+  <p class="src">${esc(i.kind)}: ${esc(i.title)}. ${esc(i.context)}.</p>
+  <div class="blk"><h4>What the student says they did</h4><p>${esc(i.contribution)}</p></div>
+  <div class="blk"><h4>Work sample${i.file ? `<span class="file-tag">${esc(i.file)}</span>` : ''}</h4>${sampleHTML(i)}</div>
+  <fieldset class="levels"><legend>Level against the course rubric</legend>
+   ${[1, 2, 3, 4].map(n => `<label class="lv-opt"><input type="radio" name="lvl" value="${n}"${n === 2 ? ' checked' : ''}><b>${meter(n)}${LEVELS[n]}</b><small>${RUBRIC[n]}</small></label>`).join('')}
+  </fieldset>
+  <label class="check"><input type="checkbox" id="rv-check">The contribution matches the team's records and the attached file</label>
+  <label class="field">Question recruiters should ask<textarea id="rv-q" rows="2" maxlength="200">${esc(QUESTIONS[i.skill] || DEFAULT_Q)}</textarea></label>
+  <p class="err" id="rv-err" role="alert"></p>
+  <div class="row" style="margin-top:16px"><button class="btn" type="button" data-act="stamp" data-id="${i.id}">Confirm and stamp</button></div>
+  <details class="ret"><summary>Return to the student instead</summary>
+   <label class="field">What needs fixing<textarea id="rv-note" rows="2" maxlength="300"></textarea></label>
+   <button class="btn ghost" type="button" data-act="return" data-id="${i.id}">Return to student</button></details>
+ </div>`;
+}
+
+function alexCand() {
+ const last = S.requests.filter(r => r.emp).pop();
+ return {id: 'alex', init: 'AM', own: true, status: last && last.status, name: last && last.status === 'approved' ? 'Alex Morgan' : 'Student A. M.', prog: S.student.programme, skills: verified().map(c => [c.skill, c.level])};
+}
+function renderEmployer() {
+ $('#emp-sub').textContent = `Kestrel Foods talent team. ${plural(S.credits, 'unlock credit')} left this term. A credit comes back if a student declines.`;
+ const all = [...(S.discoverable ? [alexCand()] : []), ...POOL];
+ const counts = {};
+ all.forEach(c => c.skills.forEach(([n]) => { counts[n] = (counts[n] || 0) + 1; }));
+ $('#chips').innerHTML = Object.keys(counts).sort((a, b) => counts[b] - counts[a] || a.localeCompare(b))
+  .map(n => `<button class="chip" type="button" data-act="skill" data-skill="${esc(n)}" aria-pressed="${empSkills.has(n)}">${esc(n)}</button>`).join('');
+ document.querySelectorAll('[name=minlvl]').forEach(i => { i.checked = +i.value === empMin; });
+ const want = [...empSkills];
+ const score = c => want.reduce((a, s) => a + ((c.skills.find(([n]) => n === s) || [0, 0])[1]), 0);
+ const hits = all.filter(c => want.every(s => c.skills.some(([n, l]) => n === s && l >= empMin))).sort((a, b) => score(b) - score(a));
+ $('#res-count').textContent = `${hits.length} of ${all.length} match`;
+ $('#results').innerHTML = hits.map(c => {
+  const st = c.own ? c.status : S.empReq[c.id];
+  const act = st === 'approved' ? `<a class="btn sm" href="#${linkHash(S.link.code)}">Open passport</a>`
+   : st === 'pending' ? 'Waiting for the student'
+   : st === 'declined' ? 'Declined. Credit returned.'
+   : `<button class="btn sm" type="button" data-act="request" data-id="${c.id}"${S.credits ? '' : ' disabled'}>Request access</button>`;
+  return `<article class="cand"><span class="av${c.own ? '' : ' alt'}" aria-hidden="true">${esc(c.init)}</span>
+   <div><h3>${esc(c.name || 'Student ' + c.init.split('').join('. ') + '.')}</h3><p class="prog">${esc(c.prog)}</p></div>
+   <div class="act">${act}</div>
+   <div class="sk">${c.skills.map(([n, l]) => `<span class="${empSkills.has(n) ? 'hit' : ''}">${esc(n)} ${meter(l)}</span>`).join('')}</div></article>`;
+ }).join('') || `<p class="empty">No students have all of these skills at this level. Remove a skill or lower the level.</p>`;
+}
+
+function renderPassport(code) {
+ const main = $('#v-passport');
+ const gone = (h, p) => { main.innerHTML = `<div class="gone"><h1>${h}</h1><p>${p}</p><a class="btn ghost" href="#student">Back to the demo</a></div>`; };
+ if (!/^[0-2]+$/.test(code || '')) return gone('This link is incomplete', 'Part of the address is missing. Ask the student to send it again.');
+ if (S.revoked.includes(code)) return gone('This passport link no longer works', 'The student revoked it or shared a newer version. Ask them for a fresh link.');
+ const L = S.link, mine = L.code === code;
+ if (mine && L.published && L.expires < TODAY) return gone('This passport link has expired', 'Links stop working after the date the student set. Ask them for a fresh link.');
+ const cards = cardsFor(code);
+ if (!cards.length) return gone('Nothing shared yet', 'The student has not switched on any stamped skills for this link.');
+ const st = S.student, exp = mine && L.expires ? L.expires : addDays(L.days);
+ main.innerHTML = `<div class="rv">
+  <div class="rv-side">
+   <div class="rv-head"><h1>${esc(st.given)} ${esc(st.surname)}</h1>
+    <p>${plural(cards.length, 'skill')} for the ${esc(L.role)} role, each checked and stamped by HSE Graduate School of Business against the student's own work.</p>
+    <p class="valid">Link live until ${fmt(exp)}.</p></div>
+   ${dataPage(cards, exp)}
+   <div class="verify"><strong>How to check this passport.</strong> Document ${esc(st.doc)} and every stamp are on record with the HSE GSB programme office. Each stamp names who checked the work and when.</div>
+   <div class="row"><button class="btn" type="button" data-act="invite">Invite to interview</button><a class="btn link" href="#student">Back to the demo</a></div>
+  </div>
+  <div class="visas">${cards.map(c => `<article class="visa">
+   <svg class="wv" viewBox="0 0 400 92" preserveAspectRatio="none" aria-hidden="true"><use href="#g-wave"/></svg>
+   <div class="visa-head"><p class="visa-kind">${esc(c.kind)}: ${esc(c.title)}</p><h2>${esc(c.skill)}</h2>
+    <p class="lvl">${meter(c.level)}${LEVELS[c.level]} <span>${RUBRIC[c.level]}</span></p></div>
+   <div class="visa-stamp">${stampSVG(c.level, c.verifiedOn, 112, rotFor(c.id))}</div>
+   <div class="blk"><h3>What ${esc(st.given)} did personally</h3><p>${esc(c.contribution)}</p><p class="ctx">${esc(c.context)}.</p></div>
+   ${c.sample ? `<div class="blk"><h3>Work sample</h3>${sampleHTML(c)}</div>` : ''}
+   <div class="ask"><h3>Ask in the interview</h3><p>${esc(c.question)}</p></div>
+   <p class="conf">Stamped by <strong>${esc(c.verifier)}</strong> on ${fmt(c.verifiedOn)}.</p>
+  </article>`).join('')}</div></div>`;
+}
+
+const WHO = {
+ student: '<span class="av" aria-hidden="true">AM</span><span><strong>Alex Morgan</strong><small>Student, HSE GSB</small></span>',
+ hse: '<span class="av hse" aria-hidden="true">IV</span><span><strong>Irina Volkova</strong><small>Programme office, HSE GSB</small></span>',
+ employer: '<span class="av alt" aria-hidden="true">KF</span><span><strong>Kestrel Foods</strong><small>Talent team</small></span>',
+ passport: '<span class="back">Recruiter view</span>'
+};
+
+function render() {
+ const h = decodeURIComponent(location.hash.slice(1));
+ let view = 'student', code = null;
+ if (h === 'hse' || h === 'employer') view = h;
+ else if (h.startsWith('passport-')) { view = 'passport'; code = h.split('-').pop(); }
+ ['student', 'hse', 'employer', 'passport'].forEach(v => { $('#v-' + v).hidden = v !== view; });
+ document.querySelectorAll('#views a').forEach(a => a.setAttribute('aria-current', a.dataset.v === view ? 'page' : 'false'));
+ $('#views').hidden = view === 'passport';
+ $('#foot').hidden = view === 'passport';
+ $('#who').innerHTML = WHO[view];
+ stampN = 0;
+ if (view === 'student') renderStudent();
+ else if (view === 'hse') renderHSE();
+ else if (view === 'employer') renderEmployer();
+ else renderPassport(code);
+ save();
+ landing = null;
+}
+
+/* ---------- actions ---------- */
+function toast(msg, snap) {
+ lastSnap = snap || null;
+ const t = $('#toast');
+ t.innerHTML = `<span>${esc(msg)}</span>${snap ? '<button type="button" data-act="undo">Undo</button>' : ''}`;
+ t.hidden = false;
+ clearTimeout(toastTimer);
+ toastTimer = setTimeout(() => { t.hidden = true; lastSnap = null; }, 6500);
+}
+function act(fn, msg, undo = true) {
+ const snap = JSON.stringify(S);
+ if (fn() === false) return;
+ render();
+ toast(typeof msg === 'function' ? msg() : msg, undo ? snap : null);
+}
+const card = id => S.cards.find(c => c.id === id);
+function publish() {
+ const L = S.link, cur = codeNow();
+ if (L.published && L.code && L.code !== cur) S.revoked.push(L.code);
+ S.revoked = S.revoked.filter(c => c !== cur);
+ S.link = {...L, published: true, code: cur, expires: addDays(L.days)};
+}
+
+function openDialog(c) {
+ editing = c ? c.id : null;
+ $('#dlg-h').textContent = c ? 'Edit evidence' : 'Add evidence';
+ $('#f-submit').textContent = c ? 'Resend to HSE' : 'Send to HSE';
+ document.querySelectorAll('[name=kind]').forEach(i => { i.checked = i.value === (c ? c.kind : 'Course project'); });
+ $('#f-skill').value = c ? c.skill : '';
+ $('#f-title').value = c ? c.title : '';
+ $('#f-ctx').value = c ? c.context : '';
+ $('#f-file').value = '';
+ $('#f-file-name').textContent = c && c.file ? `Current file: ${c.file}` : '';
+ $('#f-contrib').value = c ? c.contribution : '';
+ $('#f-ex').value = c ? c.excerpt : '';
+ $('#f-code').checked = !!(c && c.code);
+ $('#f-err').textContent = '';
+ counts();
+ const all = new Set([...S.cards.map(x => x.skill), ...POOL.flatMap(p => p.skills.map(s => s[0])), 'Python', 'Financial modelling', 'Customer interviews', 'Presentation']);
+ $('#skill-list').innerHTML = [...all].map(s => `<option value="${esc(s)}">`).join('');
+ const d = $('#dlg');
+ if (d.showModal) d.showModal(); else d.setAttribute('open', '');
+ $('#f-skill').focus();
+}
+function closeDialog() { const d = $('#dlg'); if (d.close) d.close(); else d.removeAttribute('open'); }
+function counts() {
+ $('#c-contrib').textContent = `${$('#f-contrib').value.length}/400`;
+ $('#c-ex').textContent = `${$('#f-ex').value.length}/600`;
+}
+
+document.addEventListener('click', e => {
+ const b = e.target.closest('button[data-act]');
+ if (!b) return;
+ const id = b.dataset.id, a = b.dataset.act;
+ if (a === 'add') return openDialog(null);
+ if (a === 'edit') return openDialog(card(id));
+ if (a === 'close') return closeDialog();
+ if (a === 'undo') {
+  if (!lastSnap) return;
+  S = JSON.parse(lastSnap); lastSnap = null; hseDone = null;
+  $('#toast').hidden = true; render(); return;
+ }
+ if (a === 'reset') return act(() => { S = clone(SEED); hseDone = null; hseSel = null; }, 'Demo reset to the starting data.');
+ if (a === 'publish') {
+  const was = S.link.published;
+  return act(publish, () => `${was ? 'Link updated' : 'Passport published'}. It is live until ${fmt(S.link.expires)}.`);
+ }
+ if (a === 'revoke') return act(() => { S.revoked.push(S.link.code); S.link.published = false; }, 'Link revoked. Anyone who opens it now sees that it no longer works.');
+ if (a === 'copy') {
+  const f = $('#link-url');
+  const done = () => toast('Link copied.');
+  const fail = () => { f.focus(); f.select(); toast('The link is selected. Press Ctrl+C or Cmd+C to copy it.'); };
+  try { navigator.clipboard.writeText(f.value).then(done, fail); } catch (err) { fail(); }
+  return;
+ }
+ if (a === 'approve') {
+  const r = S.requests.find(x => x.id === id);
+  return act(() => { r.status = 'approved'; S.stats.unlocks++; if (!S.link.published || S.link.code !== codeNow()) publish(); }, `${r.company} can now open your passport.`);
+ }
+ if (a === 'decline') {
+  const r = S.requests.find(x => x.id === id);
+  return act(() => { r.status = 'declined'; if (r.emp) S.credits++; }, `Declined. ${r.company} sees only your programme and skill levels.`);
+ }
+ if (a === 'pick') { hseSel = id; hseDone = null; render(); $('#review').scrollIntoView({block: 'nearest'}); return; }
+ if (a === 'stamp') {
+  const err = $('#rv-err'), lvl = +(document.querySelector('[name=lvl]:checked') || {}).value, q = $('#rv-q').value.trim();
+  if (!$('#rv-check').checked) { err.textContent = 'Tick the contribution check before you stamp. If it does not match, return it to the student.'; return; }
+  if (!q) { err.textContent = 'Add a question recruiters should ask. It is how they test the claim in the interview.'; return; }
+  const item = queue().find(x => x.id === id);
+  return act(() => {
+   if (item.own) Object.assign(card(id), {status: 'verified', level: lvl, question: q, verifier: 'Irina Volkova, programme office', verifiedOn: TODAY, share: false, sample: false});
+   else S.others = S.others.filter(o => o.id !== id);
+   S.stats.verified++;
+   hseDone = {skill: item.skill, student: item.student, level: lvl, own: item.own};
+   landing = id;
+  }, `Stamped ${item.skill} for ${item.student}.`);
+ }
+ if (a === 'return') {
+  const note = $('#rv-note').value.trim();
+  if (!note) { $('#rv-note').focus(); $('#rv-err').textContent = 'Say what needs fixing so the student can resend it.'; return; }
+  const item = queue().find(x => x.id === id);
+  return act(() => {
+   if (item.own) Object.assign(card(id), {status: 'returned', note});
+   else S.others = S.others.filter(o => o.id !== id);
+  }, `Returned to ${item.student} with your note.`);
+ }
+ if (a === 'skill') { const s = b.dataset.skill; empSkills.has(s) ? empSkills.delete(s) : empSkills.add(s); render(); return; }
+ if (a === 'request') {
+  return act(() => {
+   S.credits--;
+   if (id === 'alex') S.requests.push({id: 'r' + Date.now(), company: 'Kestrel Foods', role: 'Sales Analytics Intern', status: 'pending', date: TODAY, emp: true});
+   else S.empReq[id] = 'pending';
+  }, id === 'alex' ? 'Request sent. Switch to the Student view to answer it as Alex.' : 'Request sent. The student decides whether to share.');
+ }
+ if (a === 'invite') return toast(`Interview invitation sent to ${S.student.given} through DegreeOS (demo).`);
+});
+
+document.addEventListener('change', e => {
+ const t = e.target;
+ if (t.dataset.act === 'share') { card(t.dataset.id).share = t.checked; render(); return; }
+ if (t.dataset.act === 'sample') { card(t.dataset.id).sample = t.checked; render(); return; }
+ if (t.name === 'days') {
+  S.link.days = +t.value;
+  if (S.link.published) { S.link.expires = addDays(S.link.days); render(); toast(`The link now works until ${fmt(S.link.expires)}.`); }
+  else render();
+  return;
+ }
+ if (t.id === 'disc') { S.discoverable = t.checked; render(); toast(t.checked ? 'Employers can now find you by your stamped skills.' : 'You are hidden from employer search. Links you shared still work.'); return; }
+ if (t.name === 'minlvl') { empMin = +t.value; render(); return; }
+ if (t.id === 'f-file') { const f = t.files[0]; $('#f-file-name').textContent = f ? `Attached: ${f.name}` : ''; }
+});
+document.addEventListener('input', e => {
+ if (e.target.id === 'role') { S.link.role = e.target.value; save(); }
+ if (e.target.id === 'f-contrib' || e.target.id === 'f-ex') counts();
+ if (e.target.id === 'rv-check' || e.target.id === 'rv-q') $('#rv-err').textContent = '';
+});
+
+$('#dlg-form').addEventListener('submit', e => {
+ e.preventDefault();
+ const v = id => $(id).value.trim();
+ const need = [['#f-skill', 'the skill'], ['#f-title', 'a project title'], ['#f-contrib', 'what you did yourself'], ['#f-ex', 'a work sample']].filter(([id]) => !v(id));
+ if (need.length) { $('#f-err').textContent = `Add ${need.map(n => n[1]).join(', ')} so HSE can check it.`; $(need[0][0]).focus(); return; }
+ const f = $('#f-file').files[0], prev = editing ? card(editing) : null;
+ const data = {
+  skill: v('#f-skill'), title: v('#f-title'), context: v('#f-ctx') || 'Context not given',
+  kind: (document.querySelector('[name=kind]:checked') || {}).value || 'Course project',
+  file: f ? f.name : (prev ? prev.file : ''), contribution: v('#f-contrib'), excerpt: $('#f-ex').value.replace(/\s+$/, ''),
+  code: $('#f-code').checked, status: 'pending', submitted: TODAY, note: ''
+ };
+ closeDialog();
+ act(() => {
+  if (prev) Object.assign(prev, data);
+  else S.cards.push({id: 'c' + Date.now(), ...data, share: false, sample: false});
+ }, prev ? 'Resent to HSE. It goes back into the review queue.' : 'Sent to HSE. You can share it once it is stamped.');
+});
+
+window.addEventListener('hashchange', () => { render(); window.scrollTo(0, 0); });
+buildDefs();
+render();
+}
+</script>
+</body>
+</html>

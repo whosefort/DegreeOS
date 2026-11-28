@@ -1,0 +1,376 @@
+"""Приложение FastAPI. Запуск: python3 server.py"""
+import os
+from contextlib import contextmanager, asynccontextmanager
+import hashlib
+import time
+import json
+from fastapi import FastAPI, Request, BackgroundTasks
+from starlette.responses import Response, RedirectResponse
+from starlette.datastructures import UploadFile
+from starlette.concurrency import run_in_threadpool
+import ai_review
+import html
+import re
+import secrets
+import sqlite3
+import random
+from pathlib import Path
+from datetime import date
+from urllib.parse import urlsplit, parse_qs, urlencode
+
+ROOT = Path(__file__).resolve().parent
+DB = os.environ.get('PASSPORT_DB', str(ROOT / 'passport.sqlite3'))
+ROLES = {'anna':'Анна Соколова', 'strategy':'Мария Волкова', 'finance':'Илья Орлов', 'employer':'Работодатель'}
+SKILLS = {
+    'Конкурентный анализ': ('Обосновать выбор конкурентов, сравнить их по значимым параметрам и показать влияние сравнения на рекомендацию.', ['strategy']),
+    'Финансовое моделирование': ('Построить модель денежных потоков, объяснить допущения и проверить чувствительность результата.', ['finance']),
+    'Исследование аудитории': ('Объяснить выбор респондентов, выделить закономерности и обосновать продуктовое решение.', ['strategy']),
+    'Визуализация данных': ('Выбрать подходящий график, обозначить единицы измерения и сформулировать вывод.', [])}
+TYPES = ['Предмет ВШБ','Курсовая','Хакатон','Кейс-чемпионат','Другой проект']
+COURSES = {'Предмет ВШБ': {'Стратегический менеджмент':[list(SKILLS)[0],list(SKILLS)[2]], 'Корпоративные финансы':[list(SKILLS)[1]]},
+           'Курсовая': {'Стратегия выхода на рынок':[list(SKILLS)[0],list(SKILLS)[2]], 'Оценка инвестиционного проекта':[list(SKILLS)[1]]}}
+TEAM = 'Командная работа'
+IND = 'Индивидуальная работа'
+PENDING, RETURNED, OK, NO, WAIT = 'На проверке','Нужно уточнение','Подтверждено','Отклонено','Ожидает эксперта'
+
+@contextmanager
+def connect():
+    db = sqlite3.connect(DB)
+    db.row_factory = sqlite3.Row
+    try:
+        with db:
+            yield db
+    finally:
+        db.close()
+
+def init():
+    with connect() as db:
+        db.executescript("""
+        CREATE TABLE IF NOT EXISTS profiles(id TEXT PRIMARY KEY,name TEXT,program TEXT,email TEXT,published INTEGER);
+        CREATE TABLE IF NOT EXISTS sessions(token TEXT PRIMARY KEY,role TEXT);
+        CREATE TABLE IF NOT EXISTS apps(id INTEGER PRIMARY KEY,student TEXT,skill TEXT,kind TEXT,project TEXT,period TEXT,format TEXT,claim TEXT,others TEXT,fragment TEXT,url TEXT,teacher TEXT,status TEXT,oral INTEGER,oral_question TEXT DEFAULT '',oral_result TEXT DEFAULT '',basis TEXT DEFAULT '',wording TEXT DEFAULT '',checked TEXT DEFAULT '');
+        CREATE TABLE IF NOT EXISTS events(id INTEGER PRIMARY KEY,app INTEGER,actor TEXT,message TEXT,at TEXT DEFAULT CURRENT_TIMESTAMP);
+        CREATE TABLE IF NOT EXISTS files(id INTEGER PRIMARY KEY,app INTEGER,label TEXT,name TEXT,body BLOB);
+        """)
+        db.execute("create table if not exists ai_reports(app integer primary key, revision integer, report text)")
+        if 'expires' not in {c[1] for c in db.execute('pragma table_info(sessions)')}:
+            db.execute('alter table sessions add column expires integer default 0')
+        if not db.execute('select 1 from profiles').fetchone():
+            db.executemany('insert into profiles values(?,?,?,?,?)', [('anna',ROLES['anna'],'Бакалавриат ВШБ','anna@example.org',0),('lev','Лев Миронов','Бакалавриат ВШБ','lev@example.org',1)])
+            db.execute("""insert into apps(student,skill,kind,project,format,teacher,status,wording,checked) values('lev',?,'Курсовая','Модель развития кофейни',?,'finance',?,?,?)""",(list(SKILLS)[1],IND,OK,'Лев рассчитал денежный поток кофейни и определил порог безубыточности при росте аренды.','2026-05-18'))
+
+        for skill, (_, experts) in SKILLS.items():
+            if experts:
+                waiting=db.execute('select id from apps where status=? and teacher is null and skill=?',(WAIT,skill)).fetchall()
+                for row in waiting:
+                    teacher=random.choice(experts)
+                    db.execute('update apps set teacher=?,status=? where id=? and status=?',(teacher,PENDING,row['id'],WAIT))
+
+
+def e(x): return html.escape(str(x or ''), quote=True)
+def options(items, selected=''): return ''.join(f'<option {"selected" if v==selected else ""}>{e(v)}</option>' for v in items)
+def field(label,name,typ='text',required=True,value=''):
+    return f'<label>{label}<input type="{typ}" name="{name}" value="{e(value)}" {"required" if required else ""}></label>'
+def area(label,name,value='',required=True):
+    return f'<label>{label}<textarea name="{name}" {"required" if required else ""}>{e(value)}</textarea></label>'
+def form(action,body): return f'<form method="post" enctype="multipart/form-data" action="{action}">{body}</form>'
+def link(url,label): return f'<a class="button" href="{e(url)}">{label}</a>'
+def badge(s): return f'<span class="badge">{e(s)}</span>'
+def upload(label,name): return field(label,name,'file',False)
+def intro(title,sub=''): return f'<h1>{title}</h1><p class="sub">{sub}</p>'
+def passport(db,p):
+    rows=db.execute('select skill,project,kind,format,checked,teacher,wording from apps where student=? and status=? order by skill,checked desc,id desc',(p['id'],OK)).fetchall()
+    out=f'<section class="cover"><small>НИУ ВШЭ · ВЫСШАЯ ШКОЛА БИЗНЕСА</small><h2>{e(p["name"])}</h2><p>{e(p["program"])}</p><span>ПАСПОРТ КОМПЕТЕНЦИЙ</span></section>'
+    last=None
+    for r in rows:
+        if last!=r['skill']: out+=f'<h2>{e(r["skill"])}</h2>'
+        last=r['skill']
+        out+=f'<article><blockquote>{e(r["wording"])}</blockquote><p>{e(r["project"])} · {e(r["kind"])} · {e(r["format"])}</p><small>{e(ROLES[r["teacher"]])} · {e(r["checked"])}</small></article>'
+    return out if rows else out+'<article>Здесь появятся действия, которые подтвердит преподаватель.</article>'
+
+class Problem(Exception):
+    def __init__(self,status,msg): self.status,self.msg=status,msg
+
+def production():
+    return os.getenv('PASSPORT_MODE','demo') == 'production'
+
+def credential(role):
+    return os.getenv('PASSWORD_'+role.upper(), '')
+
+def session_key(token, role):
+    scope = credential(role) if production() else 'local-demo'
+    return hashlib.sha256(f'{scope}:{token}'.encode()).hexdigest()
+
+class Cabinet:
+    def __init__(self, request):
+        self.token=request.cookies.get('sid','')
+        self.role=None
+        self.q=request.query_params
+        self.files={}
+        self.fields={}
+
+    def sendbody(self,code,body,ctype='text/html; charset=utf-8',headers=()):
+        return Response(body,code,headers={'Content-Type':ctype,'Cache-Control':'no-store','X-Content-Type-Options':'nosniff',**dict(headers)})
+    def page(self,title,body,status=200):
+        nav={'anna':[('/','Мой паспорт'),('/apps','Мои заявки')],'employer':[('/','Каталог студентов')]}.get(self.role,[('/','Мои проверки')])
+        menu=''.join(f'<a href="{u}">{t}</a>' for u,t in nav) if self.role else ''
+        who=(e(ROLES[self.role])+' '+form('/logout','<button class="quiet">Выйти</button>')) if self.role else 'Демонстрационный вход'
+        return self.sendbody(status,f'<!doctype html><html lang="ru"><meta charset=utf-8><meta name=viewport content="width=device-width, initial-scale=1"><title>{e(title)} · Паспорт компетенций</title><link rel=stylesheet href="/style.css"><header><b>DegreeOS</b><nav>{menu}</nav><aside>{who}</aside></header><main>{body}</main></html>')
+    def val(self,k,required=True):
+        s=self.fields.get(k,'').strip()
+        if required and not s: raise Problem(400,'Заполните обязательные поля')
+        return s
+    def access(self,db,i):
+        a=db.execute('select * from apps where id=?',(i,)).fetchone()
+        if not self.role or not a or self.role not in (a['student'],a['teacher']): raise Problem(403,'Нет доступа к заявке')
+        return a
+    def savefiles(self,db,i,labels):
+        for key,label in labels.items():
+            if key in self.files:
+                name,body=self.files[key]
+                if not body: raise Problem(400,'Приложенный файл пуст')
+                db.execute('insert into files(app,label,name,body) values(?,?,?,?)',(i,label,name,body))
+    def change(self,db,path):
+        v=self.val
+        if path=='/login':
+            role=v('role')
+            if role not in ROLES: raise Problem(400,'Неизвестная роль')
+            if production() and not secrets.compare_digest(v('password',False).encode(),credential(role).encode()):
+                raise Problem(403,'Неверный пароль')
+            token=secrets.token_urlsafe(32)
+            db.execute('delete from sessions where token=?',(session_key(self.token,self.role) if self.role else '',))
+            db.execute('delete from sessions where expires<=?',(time.time(),))
+            db.execute('insert into sessions(token,role,expires) values(?,?,?)',(session_key(token,role),role,int(time.time())+43200))
+            return '/',token
+        if path=='/logout':
+            db.execute('delete from sessions where token=?',(session_key(self.token,self.role) if self.role else '',))
+            return '/','expired'
+        if path=='/settings' and self.role=='anna':
+            email=v('email')
+            if not re.fullmatch(r'[^\s@?#&]+@[^\s@?#&]+\.[^\s@?#&]+',email): raise Problem(400,'Проверьте email')
+            db.execute('update profiles set email=?,published=? where id=?',(email,int('published' in self.fields),self.role))
+            return ('/',)
+        if path=='/new' and self.role=='anna':
+            kind,skill,fmt=v('kind'),v('skill'),v('format')
+            course=v('course',False)
+            if kind not in TYPES or skill not in SKILLS or fmt not in [TEAM,IND] or (kind in COURSES and skill not in COURSES[kind].get(course,[])): raise Problem(400,'Проверьте тип проекта и навык')
+            url=v('url',False)
+            if url:
+                try:
+                    parsed=urlsplit(url)
+                    valid=parsed.scheme in ('http','https') and parsed.hostname
+                except ValueError:
+                    valid=False
+                if not valid: raise Problem(400,'Укажите HTTP(S)-ссылку')
+            if not url and 'work' not in self.files: raise Problem(400,'Приложите результат работы или ссылку')
+            experts=SKILLS[skill][1]
+            teacher=random.choice(experts) if experts else None
+            i=db.execute('insert into apps(student,skill,kind,project,period,format,claim,others,fragment,url,teacher,status,oral) values(?,?,?,?,?,?,?,?,?,?,?,?,?)',(self.role,skill,kind,v('project'),v('period'),fmt,v('claim'),v('others') if fmt==TEAM else '',v('fragment'),url,teacher,PENDING if teacher else WAIT,int(random.random()<0.1))).lastrowid
+            self.savefiles(db,i,{'work':'Результат работы','participation':'Участие','authorship':'Авторство'})
+            db.execute('insert into events(app,actor,message) values(?,?,?)',(i,self.role,'Заявка отправлена'+(' · '+course if course else '')))
+            return (f'/app/{i}',)
+        m=re.fullmatch(r'/app/(\d+)/(reply|ask|approve|reject|oral)',path)
+        if not m: raise Problem(403,'Действие недоступно')
+        i,op=m.groups()
+        a=self.access(db,i)
+        if op=='reply' and self.role==a['student'] and a['status']==RETURNED:
+            message=v('reply')
+            self.savefiles(db,i,{'extra':'Материал уточнения'})
+            status=PENDING
+        elif self.role==a['teacher'] and a['status']==PENDING:
+            if op=='oral':
+                db.execute('update apps set oral=1,oral_question=?,oral_result=? where id=?',(v('question'),v('result',False),i))
+                return (f'/app/{i}',)
+            if op=='approve':
+                db.execute('update apps set basis=?,wording=?,checked=? where id=?',(v('basis'),v('wording'),date.today().isoformat(),i))
+                status,message=OK,'Подтверждено · '+v('wording')
+            elif op=='reject': status,message=NO,'Причина отказа · '+v('reason')
+            elif op=='ask': status,message=RETURNED,'Вопрос · '+v('question')
+            else: raise Problem(409,'Действие недоступно')
+        else: raise Problem(409,'Действие недоступно')
+        db.execute('update apps set status=? where id=?',(status,i))
+        db.execute('insert into events(app,actor,message) values(?,?,?)',(i,self.role,message))
+        return (f'/app/{i}',)
+    def show(self,db,path):
+        if path in ['/style.css','/form.js']:
+            return self.sendbody(200,(ROOT/path[1:]).read_bytes(),'text/css' if path.endswith('css') else 'text/javascript; charset=utf-8')
+        if not self.role:
+            if path!='/': raise Problem(403,'Войдите в демонстрационный кабинет')
+            cards=''
+            for role,label,desc in [('anna','Студент','Анна Соколова · Бакалавриат ВШБ'),('strategy','Преподаватель','Мария Волкова · Стратегия'),('finance','Преподаватель','Илья Орлов · Финансы'),('employer','Работодатель','Каталог опубликованных паспортов')]:
+                password=field('Пароль','password','password') if production() else ''
+                cards+=form('/login',password+f'<input type=hidden name=role value="{role}"><button class="entry"><strong>{label}</strong><span>{desc}</span><b>Войти →</b></button>')
+            return self.page('Вход',intro('Паспорт компетенций','Высшая школа бизнеса НИУ ВШЭ · Выберите демонстрационный кабинет')+'<div class="grid">'+cards+'</div>')
+        if path=='/' and self.role=='anna':
+            p=db.execute('select * from profiles where id=?',(self.role,)).fetchone()
+            settings=field('Контактный email','email','email',value=p['email'])+f'<label><input type=checkbox name=published {"checked" if p["published"] else ""}> Показывать мой паспорт работодателям</label><button>Сохранить настройки</button>'
+            return self.page('Мой паспорт',intro('Мой паспорт')+link('/new','Подтвердить навык')+passport(db,p)+'<article><h2>Публикация паспорта</h2>'+form('/settings',settings)+'</article>')
+        if path=='/new' and self.role=='anna': return self.page('Подтвердить навык',new_form())
+        if (path=='/apps' and self.role=='anna') or (path=='/' and self.role in ['strategy','finance']):
+            student=self.role=='anna'
+            title='Мои заявки' if student else 'Мои проверки'
+            col='student' if student else 'teacher'
+            rows=db.execute('select * from apps where '+col+'=? order by id desc',(self.role,)).fetchall()
+            cards=''.join(f'<a class="row" href="/app/{a["id"]}">{badge(a["status"])}<h2>{e(a["skill"])}</h2>{e(a["project"])} · {e(a["format"])} →</a>' for a in rows)
+            return self.page(title,intro(title)+(link('/new','Подтвердить навык') if student else '')+(cards or '<article>Заявок пока нет.</article>'))
+        if self.role=='employer' and (path=='/' or path.startswith('/passport/')):
+            sql='select * from profiles p where published=1 and exists(select 1 from apps where student=p.id and status=?)'
+            if path!='/':
+                p=db.execute(sql+' and id=?',(OK,path.split('/')[-1])).fetchone()
+                if not p: raise Problem(404,'Паспорт недоступен')
+                return self.page('Паспорт',passport(db,p)+link('mailto:'+p['email'],'Написать студенту'))
+            name,skill=self.q.get('name',''),self.q.get('skill','')
+            filters='<form method=get>'+field('Поиск по имени','name',required=False,value=name)+'<label>Подтверждённый навык<select name=skill><option value="">Все навыки</option>'+options(SKILLS,skill)+'</select></label><button>Найти</button></form>'
+            cards=''
+            for p in db.execute(sql,(OK,)):
+                skills=[r[0] for r in db.execute('select distinct skill from apps where student=? and status=?',(p['id'],OK))]
+                if name.casefold() in p['name'].casefold() and (not skill or skill in skills):
+                    cards+=f'<article><h2>{e(p["name"])}</h2><p>{e(p["program"])} · {e(", ".join(skills))}</p>'+link('/passport/'+p['id'],'Открыть паспорт')+' '+link('mailto:'+p['email'],'Написать студенту')+'</article>'
+            return self.page('Каталог',intro('Каталог студентов')+'<article>'+filters+'</article>'+(cards or '<article>По вашему запросу нет опубликованных паспортов.</article>'))
+        if re.fullmatch(r'/file/\d+',path):
+            i=path.split('/')[-1]
+            row=db.execute('select app from files where id=?',(i,)).fetchone()
+            if not row: raise Problem(404,'Файл недоступен')
+            self.access(db,row[0])
+            f=db.execute('select body,name from files where id=?',(i,)).fetchone()
+            from urllib.parse import quote
+            return self.sendbody(200,f['body'],'application/octet-stream',[('Content-Disposition',"attachment; filename*=UTF-8''"+quote(f['name'],safe=''))])
+        if re.fullmatch(r'/app/\d+',path):
+            a=self.access(db,path.split('/')[-1])
+            return self.page(a['skill'],review(db,a,self.role))
+        raise Problem(404,'Страница недоступна')
+
+def new_form():
+    import json
+    data=e(json.dumps({'courses':COURSES,'skills':{k:v[0] for k,v in SKILLS.items()}},ensure_ascii=False))
+    body=f'<div id=config data-catalog="{data}"></div><h2>Участие</h2><label>Тип проекта<select name=kind>{options(TYPES)}</select></label><label id=course>Предмет или тема курсовой<select name=course></select></label>'
+    body+=field('Название проекта','project')+field('Период работы','period')+'<label>Формат работы<select name=format>'+options([IND,TEAM])+'</select></label>'+upload('Подтверждение участия · по желанию','participation')
+    body+='<h2>Личный вклад</h2><label>Навык<select name=skill></select></label><p class=criterion id=criterion></p>'+area('Какую задачу выполнили лично вы, какое решение приняли и что получилось?','claim')+'<div id=team>'+area('За какую часть отвечали другие участники?','others')+'</div>'
+    body+='<h2>Доказательство навыка</h2><p>Приложите файл или укажите ссылку. Общий размер вложений до 16 МБ.</p>'+upload('Файл результата','work')+field('Ссылка на результат','url','url',False)+field('Где виден ваш вклад? Укажите слайды, лист, раздел или коммит','fragment')+upload('История версий или другой материал об авторстве · по желанию','authorship')+'<button>Отправить на проверку</button>'
+    return intro('Подтвердить навык','Для каждого навыка подайте отдельную заявку. Один проект можно использовать повторно.')+'<article>'+form('/new',body)+'</article><script src="/form.js"></script>'
+
+def review(db,a,role):
+    i=a['id']
+    teacher=role==a['teacher']
+    files=db.execute('select id,label,name from files where app=? order by id',(i,)).fetchall()
+    b=badge(a['status'])+intro(e(a['skill']),e(a['project'])+' · '+e(a['kind'])+' · '+e(a['format'])+' · '+e(a['period']))
+    b+='<article><h2>Критерий проверки</h2><p class=criterion>'+e(SKILLS[a['skill']][0])+'</p><h3>Заявление студента</h3><p>'+e(a['claim'])+'</p>'
+    if a['others']: b+='<h3>Вклад других участников</h3><p>'+e(a['others'])+'</p>'
+    b+='<h3>Доказательства</h3><p>Указанный фрагмент · '+e(a['fragment'])+'</p>'
+    if a['url']: b+=link(a['url'],'Открыть результат работы')
+    for f in files: b+=f'<p>{e(f["label"])} · <a href="/file/{f["id"]}">{e(f["name"])}</a></p>'
+    b+='</article>'
+    report=db.execute('select report from ai_reports where app=?',(i,)).fetchone() if teacher else None
+    if report and report['report']:
+        data=json.loads(report['report'])
+        b+='<details><summary>Предварительный разбор ИИ · '+e(data['rating'])+'</summary>'
+        for key,label in ai_review.LABELS.items():
+            if data[key]: b+='<h3>'+label+'</h3><p>'+e(data[key])+'</p>'
+        b+='</details>'
+    elif teacher:
+        b+='<details><summary>Предварительный разбор ИИ · Демопример</summary><p><b>Недостаточно данных.</b> Сверьте элементы критерия с указанным фрагментом «'+e(a['fragment'])+'». Содержание материалов автоматически не проверено.</p>'
+        if a['url']: b+='<p>Ссылка недоступна для автоматического разбора в деморежиме. Откройте её вручную.</p>'
+        labels={f['label'] for f in files}
+        if 'Участие' in labels: b+='<p>Приложено подтверждение участия. Проверьте имя и проект в документе.</p>'
+        if a['format']==TEAM: b+='<p>Командный результат сам по себе не устанавливает авторство решений. До сверки заявление о личном вкладе известно со слов студента.</p>'
+        if labels & {'Авторство','Материал уточнения'}: b+='<p>Сопоставьте приложенный материал об авторстве с указанным фрагментом.</p>'
+        b+='<p>Какое изменение в работе можно связать с вашим решением?</p></details>'
+    b+='<article><h2>История заявки</h2><small>Преподаватель · '+e(ROLES.get(a['teacher'],WAIT))+'</small>'
+    for r in db.execute('select * from events where app=? order by id',(i,)):
+        b+=f'<p><b>{e(ROLES.get(r["actor"],r["actor"]))}</b> · {e(r["at"])} UTC<br>{e(r["message"])}</p>'
+    b+='</article>'
+    def action(op,fields,title): return form(f'/app/{i}/{op}',fields+'<button>'+title+'</button>')
+    if role==a['student'] and a['status']==RETURNED: b+='<article>'+action('reply',area('Ответ преподавателю','reply')+upload('Дополнительный материал','extra'),'Отправить уточнение')+'</article>'
+    if teacher:
+        if a['oral']: b+='<article><b>Отмечено для устной проверки</b><p>'+e(a['oral_question'])+'</p><p>'+e(a['oral_result'])+'</p></article>'
+        if a['basis']: b+='<article><h3>Основание подтверждения</h3>'+e(a['basis'])+'</article>'
+        if a['status']==PENDING:
+            for title,op,fields,button in [
+                ('Устная проверка','oral',field('Вопрос для беседы','question',value=a['oral_question'])+area('Итог беседы','result',a['oral_result'],False),'Сохранить отметку'),
+                ('Запросить уточнение','ask',area('Вопрос студенту','question'),'Запросить уточнение'),
+                ('Подтвердить','approve',area('Внутренняя заметка · основание проверки личного вклада','basis')+area('Публичная формулировка · какое действие и в каком объёме подтверждено','wording'),'Подтвердить'),
+                ('Отклонить','reject',area('Причина для студента','reason'),'Отклонить')]:
+                b+=f'<details><summary>{title}</summary>'+action(op,fields,button)+'</details>'
+    return b
+
+@asynccontextmanager
+async def lifespan(app):
+    mode=os.getenv('PASSPORT_MODE','demo')
+    if mode not in ('demo','production'):
+        raise RuntimeError('Неизвестный PASSPORT_MODE')
+    if production():
+        passwords=[credential(role) for role in ROLES]
+        if len(set(passwords))!=len(ROLES) or any(len(p)<20 for p in passwords):
+            raise RuntimeError('Настройте четыре разных пароля длиной от 20 символов')
+    init()
+    yield
+
+app=FastAPI(title='Паспорт компетенций', lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
+
+def analyze(i,revision):
+    if not ai_review.enabled(): return
+    with connect() as db:
+        a=db.execute('select skill,format,claim,others,fragment,url from apps where id=?',(i,)).fetchone()
+        evidence=[dict(row) for row in db.execute('select label,name,substr(body,1,8000) as excerpt from files where app=? order by id desc limit 8',(i,))]
+        messages=[row[0] for row in db.execute('select message from events where app=? order by id desc limit 8',(i,))]
+    report=ai_review.analyze_application(dict(a),SKILLS[a['skill']][0],evidence,messages)
+    if report:
+        with connect() as db:
+            db.execute('update ai_reports set report=? where app=? and revision=?',(json.dumps(report,ensure_ascii=False),i,revision))
+
+@app.get('/healthz')
+def health():
+    with connect() as db: db.execute('select id from apps limit 1').fetchone()
+    return {'status':'ok'}
+
+def dispatch(request,cabinet,tasks):
+    path=request.url.path
+    try:
+        with connect() as db:
+            if request.method=='POST': db.execute('begin immediate')
+            if cabinet.token:
+                for role in ROLES:
+                    if db.execute('select 1 from sessions where token=? and role=? and expires>?',(session_key(cabinet.token,role),role,time.time())).fetchone():
+                        cabinet.role=role
+                        break
+            if request.method=='GET': return cabinet.show(db,path)
+            result=cabinet.change(db,path)
+            if path=='/new' or path.endswith('/reply'):
+                i=int(result[0].split('/')[-1])
+                revision=db.execute('select max(id) from events where app=?',(i,)).fetchone()[0]
+                db.execute('insert or replace into ai_reports values(?,?,NULL)',(i,revision))
+                tasks.add_task(analyze,i,revision)
+        response=RedirectResponse(result[0],303,headers={'Cache-Control':'no-store'})
+        if len(result)>1:
+            if path=='/logout': response.delete_cookie('sid')
+            else: response.set_cookie('sid',result[1],max_age=43200,httponly=True,secure=production(),samesite='strict')
+        return response
+    except Problem as ex:
+        return cabinet.page('Сообщение',intro(e(ex.msg))+link('/','В кабинет'),ex.status)
+
+def read_page(request:Request):
+    return dispatch(request,Cabinet(request),None)
+
+async def submit(request:Request, background_tasks:BackgroundTasks):
+    cabinet=Cabinet(request)
+    origin=request.headers.get('origin')
+    if origin and urlsplit(origin).netloc!=request.headers.get('host'):
+        return cabinet.page('Ошибка','Запрос запрещён',403)
+    size=request.headers.get('content-length','')
+    if not size.isdecimal(): return cabinet.page('Ошибка','Требуется размер формы',411)
+    if int(size)>16*1024*1024: return cabinet.page('Ошибка','Размер формы превышает 16 МБ',413)
+    async with request.form(max_files=4,max_fields=32) as fields:
+        for key,value in fields.multi_items():
+            if isinstance(value,UploadFile):
+                if value.filename: cabinet.files[key]=(value.filename,await value.read())
+            else: cabinet.fields[key]=value
+    return await run_in_threadpool(dispatch,request,cabinet,background_tasks)
+
+for path in ['/','/apps','/new','/app/{app_id:int}','/file/{file_id:int}','/passport/{student}','/style.css','/form.js']:
+    app.add_api_route(path,read_page,methods=['GET'])
+for path in ['/login','/logout','/settings','/new','/app/{app_id:int}/{action}']:
+    app.add_api_route(path,submit,methods=['POST'])
+
+if __name__=='__main__':
+    import uvicorn
+    uvicorn.run(app,host='127.0.0.1',port=int(os.environ.get('PORT',8000)))

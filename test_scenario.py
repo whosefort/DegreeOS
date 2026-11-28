@@ -1,0 +1,125 @@
+"""Сквозной HTTP-сценарий с отдельными cookie и временной базой."""
+from fastapi.testclient import TestClient
+import tempfile
+from unittest.mock import patch
+import unittest
+from pathlib import Path
+from urllib.parse import urlencode
+import server
+
+class Scenario(unittest.TestCase):
+    def test_passport(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            old=server.DB
+            self.addCleanup(setattr,server,'DB',old)
+            server.DB=str(Path(tmp)/'test.db')
+            self.enterContext(patch.dict('os.environ',{'PASSPORT_MODE':'demo','AI_API_KEY':'','CLOSEROUTER_API_KEY':''}))
+            client=self.enterContext(TestClient(server.app,follow_redirects=False))
+            cookies={}
+            def request(role,path,data=None,files=None,status=200):
+                client.cookies.clear()
+                if role in cookies: client.cookies.set('sid',cookies[role])
+                if data is None: res=client.get(path)
+                else: res=client.post(path,data=data,files=files)
+                self.assertEqual(res.status_code,status,res.text)
+                if 'sid' in res.cookies: cookies[role]=res.cookies['sid']
+                return res.headers.get('Location') or res.text
+            for role in server.ROLES: request(role,'/login',dict(role=role),status=303)
+            settings=dict(email='anna@example.org',published='on')
+            request('anna','/settings',settings,status=303)
+            skill='Конкурентный анализ'
+            catalog='/?'+urlencode(dict(name='анна',skill=skill))
+            data=dict(skill=skill,kind='Кейс-чемпионат',project='Выход на новый рынок',period='май 2026',format=server.TEAM,claim='Выбрала конкурентов и сравнила тарифы',others='Коллеги оценили спрос',fragment='Слайды 5–7')
+            app=request('anna','/new',data,{'work':('slides.txt','Слайд 5 · Таблица сравнения тарифов'),'participation':('certificate.txt','Анна · финалист')},303)
+            self.assertNotIn('Открыть паспорт',request('employer',catalog))
+            self.assertIn('Таблица',request('strategy','/file/1'))
+            request('finance',app,status=403)
+            request('employer','/file/1',status=403)
+            question='Почему исключены крупнейшие игроки?'
+            request('strategy',app+'/ask',dict(question=question),status=303)
+            self.assertIn(question,request('anna',app))
+            request('anna',app+'/reply',dict(reply='Выбрала компании с тем же сегментом клиентов'),{'extra':('history.txt','История правок Анны')},303)
+            self.assertIn('history.txt',request('strategy',app))
+            wording='Анна сравнила тарифы пяти конкурентов и предложила изменить стартовый пакет.'
+            request('strategy',app+'/approve',dict(basis='Сверены автор и история изменений',wording=wording),status=303)
+            self.assertIn('Открыть паспорт',request('employer',catalog))
+            page=request('employer','/passport/anna')
+            for s in [wording,'mailto:anna@example.org']: self.assertIn(s,page)
+            for s in [question,'history.txt','Сверены автор']: self.assertNotIn(s,page)
+            request('employer',app,status=403)
+            request('employer','/file/3',status=403)
+            request('anna','/settings',dict(email=settings['email']),status=303)
+            request('employer','/passport/anna',status=404)
+            self.assertNotIn('Открыть паспорт',request('employer',catalog))
+
+    def test_waiting_and_final_decisions_after_restart(self):
+        folder=self.enterContext(tempfile.TemporaryDirectory())
+        self.enterContext(patch.object(server,'DB',str(Path(folder)/'database')))
+        self.enterContext(patch.dict('os.environ',{'PASSPORT_MODE':'demo','AI_API_KEY':'','CLOSEROUTER_API_KEY':''}))
+        skill='Визуализация данных'
+        data=dict(skill=skill,kind='Хакатон',project='График',period='Май',format=server.IND,
+                  claim='Выбрала график',fragment='Лист 1',url='https://example.org/result')
+        with TestClient(server.app,follow_redirects=False) as client:
+            client.post('/login',data={'role':'anna'})
+            for missing in ('claim','fragment','url'):
+                with self.subTest(missing=missing):
+                    self.assertEqual(client.post('/new',data={**data,missing:''}).status_code,400)
+            self.assertEqual(client.post('/new',data={**data,'url':'https://[invalid'}).status_code,400)
+            self.assertEqual(client.post('/new',data={**data,'kind':'Предмет ВШБ','course':'Корпоративные финансы'}).status_code,400)
+            self.assertEqual(client.post('/new',data={**data,'format':server.TEAM}).status_code,400)
+            app=client.post('/new',data=data).headers['location']
+            self.assertIn(server.WAIT,client.get(app).text)
+            client.post('/login',data={'role':'finance'})
+            self.assertEqual(client.get(app).status_code,403)
+        criterion=server.SKILLS[skill][0]
+        with patch.dict(server.SKILLS,{skill:(criterion,['finance'])}), TestClient(server.app,follow_redirects=False) as client:
+            client.post('/login',data={'role':'finance'})
+            self.assertIn(server.PENDING,client.get(app).text)
+            for action,fields in [('ask',{'question':''}),('approve',{'basis':'проверка','wording':''}),('reject',{'reason':''})]:
+                self.assertEqual(client.post(app+'/'+action,data=fields).status_code,400)
+            self.assertEqual(client.post(app+'/reject',data={'reason':'Нет шкалы'}).status_code,303)
+            self.assertEqual(client.post(app+'/approve',data={'wording':'итог','basis':'заметка'}).status_code,409)
+        with TestClient(server.app,follow_redirects=False) as client:
+            client.post('/login',data={'role':'anna'})
+            page=client.get(app).text
+            for value in (server.NO,'Нет шкалы','Илья Орлов'): self.assertIn(value,page)
+            self.assertEqual(client.post(app+'/reply',data={'reply':'пояснение'}).status_code,409)
+            client.post('/logout')
+            self.assertEqual(client.get(app).status_code,403)
+
+    def test_vps_and_provider(self):
+        import json
+        import secrets
+        import httpx2 as httpx
+        settings={'PASSPORT_MODE':'production','CLOSEROUTER_API_KEY':'test'}
+        for role in server.ROLES: settings['PASSWORD_'+role.upper()]=secrets.token_hex(24)
+        self.enterContext(patch.dict('os.environ',settings))
+        folder=self.enterContext(tempfile.TemporaryDirectory())
+        self.enterContext(patch.object(server,'DB',str(Path(folder)/'db')))
+        client=self.enterContext(TestClient(server.app,base_url='https://testserver',follow_redirects=False))
+        self.assertEqual(client.get('/healthz').json(),{'status':'ok'})
+        self.assertEqual(client.post('/login',data={'role':'strategy'}).status_code,403)
+        response=client.post('/login',data={'role':'anna','password':settings['PASSWORD_ANNA']})
+        self.assertIn('Secure',response.headers['set-cookie'])
+        data=dict(skill='Конкурентный анализ',kind='Хакатон',format=server.IND,project='Тарифы',period='май',claim='Сравнила тарифы',fragment='таблица',url='https://example.org/work')
+        assessment=dict(rating='Частично',criteria='Сравнение тарифов',authorship='Со слов студента',reason='Нет истории',recommendation='Проверить автора',question='')
+        calls=[]
+        def respond(request):
+            calls.append(request)
+            return httpx.Response(200,json={'id':'test','created':1,'model':'openai/gpt-5.4-mini','object':'chat.completion','choices':[{'index':0,'finish_reason':'stop','message':{'role':'assistant','content':json.dumps(assessment)}}]})
+        def timeout(request):
+            raise httpx.ReadTimeout('timeout',request=request)
+        with patch.object(httpx.HTTPTransport,'handle_request',side_effect=respond):
+            first=client.post('/new',data=data,files={'work':('sample.txt','Тарифы')})
+        self.assertEqual(len(calls),1)
+        self.assertEqual(str(calls[0].url),'https://api.closerouter.dev/v1/chat/completions')
+        self.assertEqual(calls[0].headers['Authorization'],'Bearer test')
+        self.assertEqual(json.loads(calls[0].content)['model'],'openai/gpt-5.4-mini')
+        with patch.object(httpx.HTTPTransport,'handle_request',side_effect=timeout):
+            second=client.post('/new',data=data)
+        for response in [first,second]: self.assertEqual(response.status_code,303)
+        client.post('/login',data={'role':'strategy','password':settings['PASSWORD_STRATEGY']})
+        self.assertIn('ИИ · Частично',client.get(first.headers['location']).text)
+        self.assertIn('Демопример',client.get(second.headers['location']).text)
+
+if __name__=='__main__': unittest.main()
