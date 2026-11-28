@@ -106,7 +106,7 @@ def production():
     return os.getenv('PASSPORT_MODE','demo') == 'production'
 
 def credential(role):
-    return os.getenv('PASSWORD_'+role.upper(), '')
+    return os.getenv('PASSWORD_'+role.upper(), '' if production() else 'hackathon2026')
 
 def session_key(token, role):
     scope = credential(role) if production() else 'local-demo'
@@ -133,6 +133,23 @@ class Cabinet:
             initials=''.join(w[0] for w in ROLES[self.role].split()[:2])
             who=f'<span class="av">{e(initials)}</span><div>{e(ROLES[self.role])}<small>{role_label}</small></div>'+form('/logout','<button class="quiet">Выйти</button>')
         return self.sendbody(status,f'<!doctype html><html lang="ru"><meta charset=utf-8><meta name=viewport content="width=device-width, initial-scale=1"><title>{e(title)} · Паспорт компетенций</title><link rel=stylesheet href="/style.css"><header class="bar"><a class="brand" href="/"><i aria-hidden="true">◈</i>DegreeOS</a><nav class="views">{menu}</nav><aside class="who">{who}</aside></header><main>{body}</main></html>')
+    def login_page(self,role,error=False):
+        accounts={'anna':('Студент','Анна Соколова · Бакалавриат ВШБ'),
+                  'strategy':('Преподаватель','Мария Волкова · Стратегия'),
+                  'finance':('Преподаватель','Илья Орлов · Финансы'),
+                  'employer':('Работодатель','Каталог опубликованных паспортов')}
+        if role is None:
+            cards=''.join(f'<form method="get" action="/"><button class="entry" name="role" value="{key}"><strong>{label}</strong><span>{desc}</span><b>Выбрать →</b></button></form>'
+                          for key,(label,desc) in accounts.items())
+            panel='<h2>Выберите кабинет</h2><div class="grid">'+cards+'</div>'
+        elif role in accounts:
+            label,desc=accounts[role]
+            notice='<p role="alert">Неверный пароль. Попробуйте ещё раз.</p>' if error else ''
+            fields=f'<input type="hidden" name="role" value="{role}"><label>Пароль<input type="password" name="password" autocomplete="current-password" autofocus required></label>'+notice+'<button>Войти</button>'
+            panel=f'<h2>{label}</h2><p class="sub">{desc}</p>'+form('/login',fields)+'<p><a href="/">Выбрать другой кабинет</a></p>'
+        else:
+            raise Problem(400,'Неизвестная роль')
+        return self.page('Вход','<div class="login"><section class="front"><small>НИУ ВШЭ · Высшая школа бизнеса</small><h1>Паспорт<br>компетенций</h1><div class="front-mark" aria-hidden="true">ВШБ</div><footer>DegreeOS</footer></section><section>'+panel+'</section></div>',403 if error else 200)
     def val(self,k,required=True):
         s=self.fields.get(k,'').strip()
         if required and not s: raise Problem(400,'Заполните обязательные поля')
@@ -152,7 +169,7 @@ class Cabinet:
         if path=='/login':
             role=v('role')
             if role not in ROLES: raise Problem(400,'Неизвестная роль')
-            if production() and not secrets.compare_digest(v('password',False).encode(),credential(role).encode()):
+            if not secrets.compare_digest(v('password',False).encode(),credential(role).encode()):
                 raise Problem(403,'Неверный пароль')
             token=secrets.token_urlsafe(32)
             db.execute('delete from sessions where token=?',(session_key(self.token,self.role) if self.role else '',))
@@ -213,11 +230,7 @@ class Cabinet:
             return self.sendbody(200,(ROOT/path[1:]).read_bytes(),'text/css' if path.endswith('css') else 'text/javascript; charset=utf-8')
         if not self.role:
             if path!='/': raise Problem(403,'Войдите в демонстрационный кабинет')
-            cards=''
-            for role,label,desc in [('anna','Студент','Анна Соколова · Бакалавриат ВШБ'),('strategy','Преподаватель','Мария Волкова · Стратегия'),('finance','Преподаватель','Илья Орлов · Финансы'),('employer','Работодатель','Каталог опубликованных паспортов')]:
-                password=field('Пароль','password','password') if production() else ''
-                cards+=form('/login',password+f'<input type=hidden name=role value="{role}"><button class="entry"><strong>{label}</strong><span>{desc}</span><b>Войти →</b></button>')
-            return self.page('Вход','<div class="login"><section class="front"><small>НИУ ВШЭ · Высшая школа бизнеса</small><h1>Паспорт<br>компетенций</h1><div class="front-mark" aria-hidden="true">ВШБ</div><footer>DegreeOS</footer></section><section><h2>Вход в кабинет</h2><p class="sub">Выберите свою учётную запись</p><div class="grid">'+cards+'</div></section></div>')
+            return self.login_page(self.q.get('role'))
         if path=='/' and self.role=='anna':
             p=db.execute('select * from profiles where id=?',(self.role,)).fetchone()
             settings=field('Контактный email','email','email',value=p['email'])+f'<label><input type=checkbox name=published {"checked" if p["published"] else ""}> Показывать мой паспорт работодателям</label><button>Сохранить настройки</button>'
@@ -367,6 +380,8 @@ def dispatch(request,cabinet,tasks):
             else: response.set_cookie('sid',result[1],max_age=43200,httponly=True,secure=production(),samesite='strict')
         return response
     except Problem as ex:
+        if path=='/login' and ex.status==403:
+            return cabinet.login_page(cabinet.val('role'),error=True)
         return cabinet.page('Сообщение',intro(e(ex.msg))+link('/','В кабинет'),ex.status)
 
 def read_page(request:Request):

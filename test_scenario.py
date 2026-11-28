@@ -24,7 +24,7 @@ class Scenario(unittest.TestCase):
                 self.assertEqual(res.status_code,status,res.text)
                 if 'sid' in res.cookies: cookies[role]=res.cookies['sid']
                 return res.headers.get('Location') or res.text
-            for role in server.ROLES: request(role,'/login',dict(role=role),status=303)
+            for role in server.ROLES: request(role,'/login',dict(role=role,password="hackathon2026"),status=303)
             settings=dict(email='anna@example.org',published='on')
             request('anna','/settings',settings,status=303)
             skill='Конкурентный анализ'
@@ -60,7 +60,7 @@ class Scenario(unittest.TestCase):
         data=dict(skill=skill,kind='Хакатон',project='График',period='Май',format=server.IND,
                   claim='Выбрала график',fragment='Лист 1',url='https://example.org/result')
         with TestClient(server.app,follow_redirects=False) as client:
-            client.post('/login',data={'role':'anna'})
+            client.post('/login',data={'role':'anna','password':'hackathon2026'})
             for missing in ('claim','fragment','url'):
                 with self.subTest(missing=missing):
                     self.assertEqual(client.post('/new',data={**data,missing:''}).status_code,400)
@@ -69,18 +69,18 @@ class Scenario(unittest.TestCase):
             self.assertEqual(client.post('/new',data={**data,'format':server.TEAM}).status_code,400)
             app=client.post('/new',data=data).headers['location']
             self.assertIn(server.WAIT,client.get(app).text)
-            client.post('/login',data={'role':'finance'})
+            client.post('/login',data={'role':'finance','password':'hackathon2026'})
             self.assertEqual(client.get(app).status_code,403)
         criterion=server.SKILLS[skill][0]
         with patch.dict(server.SKILLS,{skill:(criterion,['finance'])}), TestClient(server.app,follow_redirects=False) as client:
-            client.post('/login',data={'role':'finance'})
+            client.post('/login',data={'role':'finance','password':'hackathon2026'})
             self.assertIn(server.PENDING,client.get(app).text)
             for action,fields in [('ask',{'question':''}),('approve',{'basis':'проверка','wording':''}),('reject',{'reason':''})]:
                 self.assertEqual(client.post(app+'/'+action,data=fields).status_code,400)
             self.assertEqual(client.post(app+'/reject',data={'reason':'Нет шкалы'}).status_code,303)
             self.assertEqual(client.post(app+'/approve',data={'wording':'итог','basis':'заметка'}).status_code,409)
         with TestClient(server.app,follow_redirects=False) as client:
-            client.post('/login',data={'role':'anna'})
+            client.post('/login',data={'role':'anna','password':'hackathon2026'})
             page=client.get(app).text
             for value in (server.NO,'Нет шкалы','Илья Орлов'): self.assertIn(value,page)
             self.assertEqual(client.post(app+'/reply',data={'reply':'пояснение'}).status_code,409)
@@ -97,6 +97,15 @@ class Scenario(unittest.TestCase):
         self.enterContext(patch.object(server,'DB',str(Path(folder)/'db')))
         client=self.enterContext(TestClient(server.app,base_url='https://testserver',follow_redirects=False))
         self.assertEqual(client.get('/healthz').json(),{'status':'ok'})
+        self.assertNotIn('type="password"',client.get('/').text)
+        for role in server.ROLES:
+            selected=client.get('/',params={'role':role})
+            self.assertEqual(selected.text.count('type="password"'),1)
+            self.assertIn('name="role" value="'+role+'"',selected.text)
+            self.assertNotIn('sid',client.cookies)
+        wrong=client.post('/login',data={'role':'finance','password':'wrong'})
+        self.assertIn('Илья Орлов',wrong.text)
+        self.assertNotIn('sid',client.cookies)
         self.assertEqual(client.post('/login',data={'role':'strategy'}).status_code,403)
         response=client.post('/login',data={'role':'anna','password':settings['PASSWORD_ANNA']})
         self.assertIn('Secure',response.headers['set-cookie'])
