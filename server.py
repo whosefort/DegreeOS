@@ -197,17 +197,16 @@ class Cabinet:
                   'strategy':('Преподаватель','Мария Волкова · Стратегия'),
                   'finance':('Преподаватель','Илья Орлов · Финансы и SQL'),
                   'employer':('Работодатель','Каталог опубликованных паспортов')}
-        if role is None:
-            cards=''.join(f'<form method="get" action="/"><button class="entry" name="role" value="{key}"><i class="role-icon">{icon("student" if key=="anna" else "briefcase" if key=="employer" else "teacher")}</i><strong>{label}</strong><span>{desc}</span><b>Выбрать {icon("arrow")}</b></button></form>'
-                          for key,(label,desc) in accounts.items())
-            panel='<h2>Выберите кабинет</h2><div class="grid">'+cards+'</div>'
-        elif role in accounts:
-            label,desc=accounts[role]
-            notice='<p role="alert">Неверный пароль. Попробуйте ещё раз.</p>' if error else ''
-            fields=f'<input type="hidden" name="role" value="{role}"><label>Пароль<input type="password" name="password" autocomplete="current-password" autofocus required></label>'+notice+button('Войти','arrow')
-            panel=f'<h2>{label}</h2><p class="sub">{desc}</p>'+form('/login',fields)+'<p><a href="/">Выбрать другой кабинет</a></p>'
-        else:
-            raise Problem(400,'Неизвестная роль')
+        if role and role not in accounts: raise Problem(400,'Неизвестная роль')
+        picks=''.join(f'<label class="role-pick"><input type="radio" name="role" value="{key}"{" checked" if key==role else ""} required><i class="role-icon">{icon("student" if key=="anna" else "briefcase" if key=="employer" else "teacher")}</i><span class="rp-text"><strong>{label}</strong><small>{desc}</small></span></label>'
+                      for key,(label,desc) in accounts.items())
+        notice='<p role="alert">Неверный пароль. Попробуйте ещё раз.</p>' if error else ''
+        fields=f'<fieldset class="role-picks"><legend>Кабинет</legend>{picks}</fieldset><label>Пароль<input type="password" name="password" autocomplete="current-password" required></label>'+notice+button('Войти','arrow')
+        demo_names={'anna':'Анна · студент','strategy':'Мария · стратегия','finance':'Илья · финансы и SQL','employer':'Работодатель'}
+        chips=''.join(f'<a class="demo-chip" href="/?role={key}">{e(name)}</a>' for key,name in demo_names.items())
+        note='' if production() else '<p class="demo-note">Пилотный пароль для всех кабинетов: <code>hackathon2026</code></p>'
+        panel=('<h2>Вход в DegreeOS</h2><p class="sub">Выберите кабинет и введите пароль.</p>'+form('/login',fields)
+               +'<div class="demo"><p class="demo-title">Демо-кабинеты</p><nav class="demo-list" aria-label="Демо-кабинеты">'+chips+'</nav>'+note+'</div>')
         return self.page('Вход','<div class="login">'+login_book()+'<section>'+panel+'</section></div>',403 if error else 200)
     def val(self,k,required=True):
         s=self.fields.get(k,'').strip()
@@ -316,7 +315,7 @@ class Cabinet:
             counts={row['status']:row['total'] for row in db.execute('select status,count(*) total from apps where student=? group by status',(self.role,))}
             progress='<div class="progress">'+''.join(f'<div><b>{n}</b><span>{label}</span></div>' for n,label in [
                 (counts.get(OK,0),'Подтверждено'),(counts.get(PENDING,0)+counts.get(WAIT,0),'На рассмотрении'),(counts.get(RETURNED,0),'На уточнении')])+'</div>'
-            return self.page('Мой паспорт','<div class="titlebar">'+intro('Мой паспорт')+link('/new','Подтвердить навык')+'</div>'+progress+passport(db,p,'<article><h2>Публикация паспорта</h2>'+form('/settings',settings)+'</article>'))
+            return self.page('Мой паспорт','<div class="titlebar">'+intro('Мой паспорт')+link('/new','Подтвердить навык')+'</div>'+progress+student_path(db,self.role)+passport(db,p,'<article><h2>Публикация паспорта</h2>'+form('/settings',settings)+'</article>'))
         if path=='/new' and self.role=='anna': return self.page('Подтвердить навык',new_form(self.q.get('skill','')))
         if (path=='/apps' and self.role=='anna') or (path=='/' and self.role in ['strategy','finance']):
             student=self.role=='anna'
@@ -324,7 +323,7 @@ class Cabinet:
             col='student' if student else 'teacher'
             rows=db.execute('select * from apps where '+col+'=? order by id desc',(self.role,)).fetchall()
             cards=''.join(f'<a class="row" href="/app/{a["id"]}">{badge(a["status"])}<h2>{e(a["skill"])}</h2>{e(a["project"])} · {e(a["format"])} →</a>' for a in rows)
-            return self.page(title,intro(title)+(link('/new','Подтвердить навык') if student else '')+(cards or '<article>Заявок пока нет.</article>'))
+            return self.page(title,intro(title)+(link('/new','Подтвердить навык') if student else '')+('' if student else review_queue(db,self.role))+(cards or '<article>Заявок пока нет.</article>'))
         if self.role=='employer' and (path=='/' or path.startswith('/passport/')):
             sql=CATALOG_QUERY
             if path!='/':
@@ -332,13 +331,14 @@ class Cabinet:
                 if not p: raise Problem(404,'Паспорт недоступен')
                 return self.page('Паспорт',intro(e(p['name']),e(p['program']))+passport(db,p,link('mailto:'+p['email'],'Написать студенту')))
             name,skill=self.q.get('name',''),self.q.get('skill','')
+            fit=employer_fit(db,skill)
             filters='<form method=get>'+field('Поиск по имени','name','search',required=False,value=name)+'<label>Подтверждённый навык<select name=skill><option value="">Все навыки</option>'+options(SKILLS,skill)+'</select></label>'+button('Найти','search')+(' <a href="/">Сбросить фильтры</a>' if name or skill else '')+'</form>'
             cards=''
             for p in db.execute(sql,(OK,)):
                 skills=[r[0] for r in db.execute('select distinct skill from apps where student=? and status=?',(p['id'],OK))]
                 if name.casefold() in p['name'].casefold() and (not skill or skill in skills):
                     cards+=f'<article><h2>{e(p["name"])}</h2><p>{e(p["program"])} · {e(", ".join(skills))}</p>'+link('/passport/'+p['id'],'Открыть паспорт')+' '+link('mailto:'+p['email'],'Написать студенту')+'</article>'
-            return self.page('Каталог',intro('Каталог студентов')+'<div class="catalog"><article>'+filters+'</article><section>'+(cards or '<article>По вашему запросу нет опубликованных паспортов.</article>')+'</section></div>')
+            return self.page('Каталог',intro('Каталог студентов')+'<div class="catalog"><article>'+filters+'</article><section>'+fit+(cards or '<article>По вашему запросу нет опубликованных паспортов.</article>')+'</section></div>')
         if re.fullmatch(r'/file/\d+',path):
             i=path.split('/')[-1]
             row=db.execute('select app from files where id=?',(i,)).fetchone()
@@ -351,6 +351,35 @@ class Cabinet:
             a=self.access(db,path.split('/')[-1])
             return self.page(a['skill'],review(db,a,self.role))
         raise Problem(404,'Страница недоступна')
+
+def student_path(db,student):
+    done={r[0] for r in db.execute('select distinct skill from apps where student=? and status=?',(student,OK))}
+    rows=''
+    for direction,skills in TREE.items():
+        total=len(skills); got=sum(1 for name in skills if name in done)
+        pct=round(100*got/total)
+        nxt=next((name for name in skills if name not in done),None)
+        action=link('/new?'+urlencode({'skill':nxt}),'Подать на «'+nxt+'»') if nxt else '<small>Все навыки направления подтверждены</small>'
+        rows+=f'<li class="path-row"><div class="path-head"><b>{e(direction)}</b><span>{got} из {total}</span></div><div class="path-bar" role="progressbar" aria-label="{e(direction)}" aria-valuemin="0" aria-valuemax="{total}" aria-valuenow="{got}"><i style="width:{pct}%"></i></div>{action}</li>'
+    return '<section class="path"><h2>Путь по направлениям</h2><p class="sub">Каждое подтверждённое действие продвигает полосу. Следующий шаг предлагается автоматически.</p><ul>'+rows+'</ul></section>'
+
+def review_queue(db,teacher):
+    rows=db.execute("select a.id,a.skill,a.student,(select min(at) from events where app=a.id) submitted from apps a where a.teacher=? and a.status=? order by submitted, a.id",(teacher,PENDING)).fetchall()
+    if not rows: return '<section class="queue-sum"><h2>Очередь проверки</h2><p class="sub">Все заявки обработаны.</p></section>'
+    items=''.join(f'<li><a href="/app/{r["id"]}">{e(r["skill"])}</a><small>{e(ROLES.get(r["student"],r["student"]))} · подана {e(r["submitted"] or "—")} UTC</small></li>' for r in rows[:5])
+    return ('<section class="queue-sum"><div class="queue-head"><div><h2>Очередь проверки</h2><p class="sub">Заявки ждут вашего решения. Начните с самой старой.</p></div>'
+            f'<div class="queue-count"><b>{len(rows)}</b><span>на проверке</span></div></div>'
+            f'<ol class="queue-list">{items}</ol>'
+            +link(f'/app/{rows[0]["id"]}','Открыть самую старую заявку')+'</section>')
+
+def employer_fit(db,skill):
+    if not skill: return ''
+    rows=db.execute('select p.name,max(a.checked) last from profiles p join apps a on a.student=p.id where p.published=1 and a.status=? and a.skill=? group by p.id order by last desc',(OK,skill)).fetchall()
+    if not rows: return f'<section class="fit"><h2>{e(skill)}</h2><p class="sub">Пока нет опубликованных подтверждений этого навыка.</p></section>'
+    latest=rows[0]['last'] or '—'
+    return (f'<section class="fit"><div class="fit-head"><div><h2>{e(skill)}</h2><p class="sub">Студентов с подтверждённым навыком: {len(rows)}</p></div>'
+            f'<div class="fit-count"><b>{len(rows)}</b><span>в каталоге</span></div></div>'
+            f'<p class="fit-note">Последнее подтверждение: {e(latest)}</p></section>')
 
 def new_form(selected=''):
     import json

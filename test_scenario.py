@@ -123,11 +123,14 @@ class Scenario(unittest.TestCase):
         with patch('ai_review.enabled',return_value=False):
             client=self.enterContext(TestClient(server.app,base_url='https://testserver',follow_redirects=False))
         self.assertEqual(client.get('/healthz').json(),{'status':'ok'})
-        self.assertNotIn('type="password"',client.get('/').text)
+        front=client.get('/').text
+        self.assertEqual(front.count('type="password"'),1)
+        self.assertNotIn(' checked ',front)
         for role in server.ROLES:
+            self.assertIn('name="role" value="'+role+'"',front)
             selected=client.get('/',params={'role':role})
             self.assertEqual(selected.text.count('type="password"'),1)
-            self.assertIn('name="role" value="'+role+'"',selected.text)
+            self.assertRegex(selected.text,r'value="'+role+'" checked required')
             self.assertNotIn('sid',client.cookies)
         wrong=client.post('/login',data={'role':'finance','password':'wrong'})
         self.assertIn('Илья Орлов',wrong.text)
