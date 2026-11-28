@@ -158,6 +158,10 @@ class Scenario(unittest.TestCase):
         self.assertEqual(len(calls),1)
         self.assertEqual(str(calls[0].url),'https://api.closerouter.dev/v1/chat/completions')
         self.assertEqual(calls[0].headers['Authorization'],'Bearer test')
+        sent=json.loads(calls[0].content)
+        self.assertEqual(sent['reasoning_effort'],'none')
+        self.assertEqual(sent['max_tokens'],1100)
+
         self.assertEqual(json.loads(calls[0].content)['model'],'deepseek/deepseek-v4.1-flash-1017')
         with patch.object(httpx.HTTPTransport,'handle_request',side_effect=timeout):
             second=client.post('/new',data=data)
@@ -176,16 +180,10 @@ class Scenario(unittest.TestCase):
             duplicate.assert_not_called()
         with server.connect() as db:
             db.execute('delete from ai_jobs where app=? and token=?',(app_id,token))
-        retries=[]
-        def retry_once(request):
-            retries.append(request)
-            if len(retries)==1: return timeout(request)
-            return respond(request)
-        with patch.object(httpx.HTTPTransport,'handle_request',side_effect=retry_once):
+        with patch.object(httpx.HTTPTransport,'handle_request',side_effect=respond):
             before=len(calls)
             self.assertEqual(client.post(manual).status_code,303)
             self.assertEqual(len(calls),before+1)
-            self.assertEqual(len(retries),2)
         with patch.object(httpx.HTTPTransport,'handle_request',side_effect=timeout):
             self.assertEqual(client.post(manual).status_code,303)
         page=client.get(first.headers['location']).text

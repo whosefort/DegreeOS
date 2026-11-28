@@ -57,12 +57,12 @@ def build_payload(application, criterion, evidence, messages, rubric=RUBRIC):
             text = item['excerpt'].decode('utf-8', errors='replace')
         materials.append({'type': item['label'], 'name': item['name'], 'excerpt': text})
     return {
-        'application': {k: str(v or '')[:5000] for k, v in application.items() if k not in ('url', 'level')},
+        'application': {k: str(application.get(k) or '')[:2400] for k in ('skill', 'format', 'claim', 'others', 'fragment', 'basis')},
         'has_unread_link': bool(application.get('url')),
         'criterion': criterion,
         'rubric': {str(k): v for k, v in rubric.items()},
         'materials': materials,
-        'history': [m[:2500] for m in messages],
+        'history': [m[:700] for m in messages[:4]],
     }
 
 
@@ -77,8 +77,10 @@ def instructions():
         'Укажи action явно: approve, если критерий и личный вклад подтверждены; clarify, если нужны дополнительные сведения; '
         'reject, если материалы показывают, что критерий не выполнен. Недостаток данных сам по себе требует уточнения. '
         'В recommendation объясни выбранное действие. '
-        'Верни только объект JSON без пояснений и без markdown по схеме: '
-        + json.dumps(Assessment.model_json_schema(), ensure_ascii=False)
+        'Верни один компактный JSON: rating (Убедительно, Частично или Недостаточно данных), '
+        'level (целое 1–3), action (approve, clarify или reject), criteria, authorship, reason, '
+        'recommendation и question (строки на русском). В каждом текстовом поле максимум два коротких предложения. '
+        'Для SQL назови конкретный фильтр, группировку и результаты сверки, когда они видны в материалах.'
     )
 
 
@@ -145,16 +147,18 @@ def analyze_application(application, criterion, evidence, messages):
         key = os.getenv('CLOSEROUTER_API_KEY')
         endpoint = CLOSEROUTER_URL if key else os.environ['AI_BASE_URL']
         model = CLOSEROUTER_MODEL if key else os.environ['AI_MODEL']
-        with OpenAI(api_key=key or os.environ['AI_API_KEY'], base_url=endpoint, timeout=Timeout(45, connect=5), max_retries=1) as client:
+        with OpenAI(api_key=key or os.environ['AI_API_KEY'], base_url=endpoint, timeout=Timeout(110, connect=5), max_retries=0) as client:
             response = client.chat.completions.create(
                 model=model,
                 response_format={'type': 'json_object'},
+                max_tokens=1100 if key else 1800,
+                reasoning_effort='none' if key else None,
                 messages=[
                     {'role': 'system', 'content': instructions()},
                     {'role': 'user', 'content': json.dumps(payload, ensure_ascii=False)},
                 ])
     except APITimeoutError as exc:
-        logging.getLogger(__name__).warning('CloseRouter не ответил после повторного запроса')
+        logging.getLogger(__name__).warning('Истёк срок ожидания ответа ИИ-провайдера')
         raise ReviewError('timeout', 'The AI provider did not respond in time. Run the review again in a moment.') from exc
     except OpenAIError as exc:
         logging.getLogger(__name__).warning('ИИ-разбор недоступен (%s)', type(exc).__name__)
