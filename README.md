@@ -16,7 +16,7 @@ python3 -m venv .venv
 
 ## Развёртывание на VPS
 
-На VPS потребуются Linux, Docker Engine, Docker Compose v2 с поддержкой `up --wait` и Python 3. Скопируйте в один каталог Dockerfile, compose.yaml, compose.local.yaml, Caddyfile, .dockerignore, deploy.sh, deploy_proxy.py, setup_env.py, requirements.txt, sql_status.py, competencies.py, server.py, ai_review.py, form.js, controls.js, style.css и каталог fonts/. Из этого каталога запустите мастер установки.
+На VPS потребуются Linux, Docker Engine, Docker Compose v2 с поддержкой `up --wait` и Python 3. Скопируйте в один каталог Dockerfile, compose.yaml, compose.local.yaml, Caddyfile, .dockerignore, deploy.sh, deploy_proxy.py, setup_env.py, requirements.txt, sql_status.py, competencies.py, server.py, ai_review.py, form.js, controls.js, book.js, style.css и каталог fonts/. Из этого каталога запустите мастер установки.
 
 ```sh
 ./deploy.sh

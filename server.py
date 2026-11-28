@@ -139,6 +139,23 @@ def passport(db,p,sidebar=''):
         out+='<div class="empty"><b>Пока нет подтверждений</b><p>После проверки здесь появится описание действия, которое подтвердил преподаватель.</p></div>'
     return '<div class="spread">'+out+'</div><div class="side">'+card+sidebar+'</div></div>'
 
+LOGIN_PAGES=[
+    ('Паспорт компетенций','<h1 class="lp-title">Паспорт<br>компетенций</h1><p class="lp-lead">DegreeOS — паспорт, в котором навыки подтверждены конкретными действиями студента и проверкой преподавателя, а не списком курсов.</p>'),
+    ('О сервисе','<h3>Что такое DegreeOS</h3><p>Студент ВШБ описывает личное действие в учебе или проекте и прикладывает материал: файл, фрагмент текста или ссылку.</p><p>Преподаватель проверяет критерий и материалы и подтверждает навык. Работодатель видит только итоговую формулировку, которую преподаватель утвердил.</p>'),
+    ('Как подтвердить','<h3>Как подтвердить навык</h3><ol class="pp-steps"><li>Опишите личное действие и решение, которое вы приняли.</li><li>Приложите файл, фрагмент текста или ссылку. Ссылка необязательна.</li><li>Преподаватель проверит материалы. Он может задать уточнение, провести устную проверку, подтвердить или отклонить заявку.</li><li>После подтверждения формулировка появится в паспорте.</li></ol>'),
+    ('Что даёт паспорт','<h3>Что даёт паспорт</h3><ul class="pp-plus"><li>Работодатели находят студентов по подтверждённым навыкам.</li><li>Несколько подтверждений одного навыка собираются под одним заголовком.</li><li>Публикацией управляет студент. Если её отключить, прямая ссылка на паспорт перестаёт открываться.</li></ul>'),
+]
+def login_book():
+    leaves=''.join(f'<div class="lp-leaf pp-leaf{" is-active" if i==0 else ""}" role="group" aria-roledescription="страница" aria-label="{i+1} из {len(LOGIN_PAGES)}: {e(t)}">{b}</div>' for i,(t,b) in enumerate(LOGIN_PAGES))
+    dots=''.join(f'<button type="button" class="pp-dot" data-go="{i}" aria-label="Страница {i+1}: {e(t)}"></button>' for i,(t,_) in enumerate(LOGIN_PAGES))
+    ctrl=('<nav class="pp-ctrl lp-ctrl" aria-label="Листание">'
+          f'<button type="button" class="pp-btn" data-prev aria-label="Предыдущая страница" disabled>{icon("arrow")}</button>'
+          f'<div class="pp-dots">{dots}</div>'
+          f'<button type="button" class="pp-btn" data-next aria-label="Следующая страница">{icon("arrow")}</button>'
+          f'<span class="pp-count" aria-live="polite">1 из {len(LOGIN_PAGES)}</span></nav>')
+    return f'<section class="front front-book" data-book><small>НИУ ВШЭ · Высшая школа бизнеса</small><div class="pp-stage lp-stage" tabindex="0" aria-label="Описание сервиса, листайте стрелками">{leaves}</div>{ctrl}<div class="lp-foot"><footer>DegreeOS</footer><div class="front-mark" aria-hidden="true">ВШБ</div></div></section><script src="/book.js"></script>'
+
+
 class Problem(Exception):
     def __init__(self,status,msg): self.status,self.msg=status,msg
 
@@ -174,7 +191,7 @@ class Cabinet:
         if self.role:
             initials=''.join(w[0] for w in ROLES[self.role].split()[:2])
             who=f'<span class="av">{e(initials)}</span><div>{e(ROLES[self.role])}<small>{role_label}</small></div>'+form('/logout',button('Выйти','exit','quiet'))
-        return self.sendbody(status,f'<!doctype html><html lang="ru"><meta charset=utf-8><meta name=viewport content="width=device-width, initial-scale=1"><title>{e(title)} · Паспорт компетенций</title><link rel=stylesheet href="/style.css"><script defer src="/controls.js"></script><header class="bar"><a class="brand" href="/"><i aria-hidden="true">◈</i>DegreeOS</a><nav class="views">{menu}</nav><aside class="who">{who}</aside></header><main>{body}</main></html>')
+        return self.sendbody(status,f'<!doctype html><html lang="ru"><meta charset=utf-8><meta name=viewport content="width=device-width, initial-scale=1"><title>{e(title)} · Паспорт компетенций</title><link rel=stylesheet href="/style.css"><script defer src="/controls.js"></script><script defer src="/book.js"></script><header class="bar"><a class="brand" href="/"><i aria-hidden="true">◈</i>DegreeOS</a><nav class="views">{menu}</nav><aside class="who">{who}</aside></header><main>{body}</main></html>')
     def login_page(self,role,error=False):
         accounts={'anna':('Студент','Анна Соколова · Бакалавриат ВШБ'),
                   'strategy':('Преподаватель','Мария Волкова · Стратегия'),
@@ -191,7 +208,7 @@ class Cabinet:
             panel=f'<h2>{label}</h2><p class="sub">{desc}</p>'+form('/login',fields)+'<p><a href="/">Выбрать другой кабинет</a></p>'
         else:
             raise Problem(400,'Неизвестная роль')
-        return self.page('Вход','<div class="login"><section class="front"><small>НИУ ВШЭ · Высшая школа бизнеса</small><h1>Паспорт<br>компетенций</h1><div class="front-mark" aria-hidden="true">ВШБ</div><footer>DegreeOS</footer></section><section>'+panel+'</section></div>',403 if error else 200)
+        return self.page('Вход','<div class="login">'+login_book()+'<section>'+panel+'</section></div>',403 if error else 200)
     def val(self,k,required=True):
         s=self.fields.get(k,'').strip()
         if required and not s: raise Problem(400,'Заполните обязательные поля')
@@ -279,7 +296,7 @@ class Cabinet:
         db.execute('insert into events(app,actor,message) values(?,?,?)',(i,self.role,message))
         return (f'/app/{i}',)
     def show(self,db,path):
-        if path in ['/style.css','/form.js','/controls.js']:
+        if path in ['/style.css','/form.js','/controls.js','/book.js']:
             return self.sendbody(200,(ROOT/path[1:]).read_bytes(),'text/css' if path.endswith('css') else 'text/javascript; charset=utf-8')
         if not self.role:
             if path!='/': raise Problem(403,'Войдите в демонстрационный кабинет')
@@ -510,7 +527,7 @@ async def submit(request:Request, background_tasks:BackgroundTasks):
             else: cabinet.fields[key]=value
     return await run_in_threadpool(dispatch,request,cabinet,background_tasks)
 
-for path in ['/','/skills','/apps','/new','/app/{app_id:int}','/file/{file_id:int}','/passport/{student}','/style.css','/form.js','/controls.js']:
+for path in ['/','/skills','/apps','/new','/app/{app_id:int}','/file/{file_id:int}','/passport/{student}','/style.css','/form.js','/controls.js','/book.js']:
     app.add_api_route(path,read_page,methods=['GET'])
 for path in ['/login','/logout','/settings','/new','/app/{app_id:int}/{action}']:
     app.add_api_route(path,submit,methods=['POST'])
