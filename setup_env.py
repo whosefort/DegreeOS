@@ -8,6 +8,7 @@ import secrets
 import subprocess
 import sys
 import tempfile
+import deploy_proxy as proxy
 
 DOMAIN = re.compile(r'(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}')
 LOCAL_FILES = 'compose.yaml:compose.local.yaml'
@@ -54,19 +55,41 @@ def main():
         if not DOMAIN.fullmatch(domain):
             parser.error('Укажите доменное имя без протокола и пути')
     else:
+        listeners, mapped = proxy.inventory()
+        kind = proxy.owner(listeners,mapped)
+        if proxy.deployed(settings):
+            previous=settings.get('DOMAIN','localhost')
+            port=settings.get('APP_PORT','8000')
+            if confirm('Обнаружена установленная версия. Просто перезапустить её без сборки и изменения настроек?'):
+                subprocess.run(['docker','compose','restart'],check=True)
+                if proxy.verify(previous,port): return
+                if not confirm('Перейти к настройке домена и прокси?'): sys.exit(1)
+        configure=False
         use_domain = confirm('Разместить приложение на домене с HTTPS?',settings.get('DOMAIN','') != 'localhost')
         domain = 'localhost'
         external_proxy = False
         port = settings.get('APP_PORT','8000')
         if use_domain:
             current = settings.get('DOMAIN','')
+            if not current or current=='localhost': current='degreeos.gateservices.org'
             print('Направьте DNS домена на IP этого VPS и выберите, какой веб-сервер будет принимать HTTPS.')
             while True:
                 domain = (input(f'Домен [{current}]: ').strip() or current).lower()
                 if DOMAIN.fullmatch(domain):
                     break
                 print('Введите полное доменное имя, например passport.example.org.')
-            external_proxy = confirm('Использовать существующий HTTPS-прокси на VPS (например, если 80/443 уже заняты)?',
+            own_id=proxy.output('docker','compose','ps','-q','caddy') if settings else ''
+            own_name=proxy.output('docker','inspect','-f','{{.Name}}',own_id).lstrip('/') if own_id else ''
+            own_proxy=bool(mapped) and all(line.split()[0]==own_name for line in mapped)
+            if kind and not own_proxy:
+                print('Обнаружен владелец портов:',kind)
+                external_proxy=True
+                if kind in ('nginx','caddy'):
+                    configure=confirm(f'Настроить {kind} для {domain} и применить конфигурацию?')
+                else:
+                    print('Настройте домен в панели обнаруженного прокси. Для контейнерного прокси используйте общую сеть с DegreeOS и upstream app:8000.')
+            else:
+                external_proxy = confirm('Использовать существующий HTTPS-прокси на VPS (например, если 80/443 уже заняты)?',
                                      settings.get('COMPOSE_FILE') == LOCAL_FILES)
         if external_proxy or not use_domain:
             while True:
@@ -102,16 +125,22 @@ def main():
             subprocess.run(['docker','compose','--profile','public-domain','stop','caddy'],check=True)
     except (OSError,subprocess.CalledProcessError):
         sys.exit('Запуск не завершён. См. сообщение Docker выше. Если порт 80 или 443 занят, повторите ./deploy.sh и выберите существующий HTTPS-прокси. Если занят порт приложения, укажите другой свободный порт.')
-    if external_proxy:
+    if external_proxy and configure:
+        proxy.apply_proxy(kind,domain,port)
+    if external_proxy and not configure:
         print(f'Для {domain} настройте HTTPS и проксирование на http://127.0.0.1:{port} с сохранением заголовка Host.')
         print(f'Проверка приложения на VPS: curl -fsS http://127.0.0.1:{port}/healthz')
     else:
         print('Адрес приложения: '+('https://'+domain if use_domain else 'http://localhost:'+port))
+    if not proxy.verify(domain,port):
+        sys.exit('Контейнеры запущены. Проверьте маршрут домена, сертификат и настройки origin в Cloudflare.')
     if not use_domain:
         print(f'Для доступа с компьютера используйте SSH-туннель: ssh -L {port}:localhost:{port} user@vps')
 
 if __name__ == '__main__':
     try:
         main()
+    except (OSError, RuntimeError, subprocess.CalledProcessError) as error:
+        sys.exit(f'Ошибка установки: {error}')
     except (KeyboardInterrupt,EOFError):
         sys.exit('Установка прервана.')

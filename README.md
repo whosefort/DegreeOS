@@ -16,11 +16,15 @@ python3 -m venv .venv
 
 ## Развёртывание на VPS
 
-На VPS потребуются Linux, Docker Engine, Docker Compose v2 с поддержкой `up --wait` и Python 3. Скопируйте в один каталог Dockerfile, compose.yaml, compose.local.yaml, Caddyfile, .dockerignore, deploy.sh, setup_env.py, requirements.txt, server.py, ai_review.py, form.js и style.css. Из этого каталога запустите мастер установки.
+На VPS потребуются Linux, Docker Engine, Docker Compose v2 с поддержкой `up --wait` и Python 3. Скопируйте в один каталог Dockerfile, compose.yaml, compose.local.yaml, Caddyfile, .dockerignore, deploy.sh, deploy_proxy.py, setup_env.py, requirements.txt, server.py, ai_review.py, form.js и style.css. Из этого каталога запустите мастер установки.
 
 ```sh
 ./deploy.sh
 ```
+
+На Ubuntu мастер читает слушатели через `ss` и опубликованные порты Docker. При повторном запуске предлагает перезапуск найденного проекта без пересборки. После рестарта проверяет /healthz. Если домен недоступен, можно сразу перейти к исправлению конфигурации. Домен по умолчанию — degreeos.gateservices.org.
+
+Для пакетного Nginx или Caddy на хосте мастер предложит настроить домен и перезагрузить прокси. Нужны права root. Для Nginx поддерживается /etc/nginx/conf.d, для Caddy — /etc/caddy/Caddyfile под управлением systemd. При отсутствии сертификата Let's Encrypt для Nginx мастер вызывает установленный certbot с HTTP-01. DNS должен указывать на VPS, а путь ACME challenge по HTTP должен быть доступен извне. Существующий сторонний блок для того же имени требует ручной проверки. После настройки мастер запрашивает публичный HTTPS /healthz. Если проверка не проходит, дополнительно проверяет TLS на локальном порту 443 с именем домена. Для прокси в Docker используйте его панель или штатный конфиг.
 
 Мастер предложит разместить приложение на домене с HTTPS. Укажите домен, направьте его DNS на VPS и откройте порты 80 и 443. Caddy оформит сертификат. При отказе от домена мастер предложит локальный доступ через SSH-туннель. Затем он запросит ключ Closerouter скрытым вводом и предложит собрать и запустить контейнеры. Enter в поле ключа сохраняет прежнее значение или включает деморежим при первой установке. Повторный запуск сохраняет пароли кабинетов. Проверка готовности приложения доступна по пути `/healthz`.
 
