@@ -296,3 +296,13 @@ form[aria-busy=true] button:disabled{opacity:.65;cursor:progress}form [role=stat
 .ai-error b{color:var(--warn)}.ai-error p{margin:8px 0 0}.ai-error ul{margin:8px 0 0 18px;padding:0}
 .ai-error li{color:var(--warn)}
 [aria-invalid=true]{border-color:var(--warn)!important;box-shadow:0 0 0 3px color-mix(in srgb,var(--warn) 18%,transparent)}
+
+/* Мета-строки без точек-разделителей */
+.meta{display:inline-flex;flex-wrap:wrap;gap:2px 14px;align-items:baseline}
+.meta>span{white-space:nowrap}
+.count{display:inline-block;min-width:22px;padding:0 7px;margin-left:6px;border-radius:999px;background:var(--panel);border:1px solid var(--line);color:var(--mute);font:500 13px/20px "HSE Sans",Arial,sans-serif;text-align:center;vertical-align:middle}
+/* Навыки в карточке паспорта */
+.pp-match{margin:14px 0 0;font-size:13px;color:var(--pl)}
+.pp-skills li.is-focus{background:color-mix(in srgb,var(--stamp) 7%,transparent)}
+.pp-skills li.is-focus .nm{font-weight:700}
+.pp-skills .lv{margin-left:auto;color:var(--pl);font-weight:500;font-size:13px}

@@ -130,6 +130,11 @@ def link(url,label):
     return f'<a class="button action {variant}" href="{e(url)}">{icon(symbol)}{label}</a>'
 
 STATUS_EN={PENDING:'Pending review',RETURNED:'Needs clarification',OK:'Confirmed',NO:'Rejected',WAIT:'Waiting for expert'}
+def meta(*parts):
+    """Мета-строка без точек-разделителей: части разделены отступом."""
+    items=[str(part) for part in parts if part not in (None,'')]
+    return '<span class="meta">'+''.join(f'<span>{e(item)}</span>' for item in items)+'</span>'
+
 def level_label(value,lang='en'):
     if value not in LEVELS: return ''
     return LEVELS[value] if lang=='en' else LEVEL_RU[value]
@@ -138,28 +143,35 @@ def level_badge(value,lang='en'):
 def badge(s,lang='en'): return f'<span class="badge" data-state="{e(s)}">{e(STATUS_EN.get(s,s) if lang=="en" else s)}</span>'
 def upload(label,name): return field(label,name,'file',False)
 def intro(title,sub=''): return f'<h1>{title}</h1><p class="sub">{sub}</p>'
-def passport(db,p,sidebar='',lang='en'):
+def passport(db,p,sidebar='',lang='en',focus=()):
     T=lambda key,*a: _t(key,lang,*a)
-    rows=db.execute('select skill,project,kind,format,checked,teacher,wording,level from apps where student=? and status=? order by skill,checked desc,id desc',(p['id'],OK)).fetchall()
+    rows=list(db.execute('select skill,project,kind,format,checked,teacher,wording,level from apps where student=? and status=? order by skill,checked desc,id desc',(p['id'],OK)).fetchall())
+    focus=[skill for skill in focus if skill in SKILLS]
+    rows.sort(key=lambda row:(row['skill'] not in focus,row['skill'],row['checked'] or ''))
     skills=list(dict.fromkeys(row['skill'] for row in rows))
     best={}
     for row in rows:
         if row['level'] in LEVELS: best[row['skill']]=max(best.get(row['skill'],0),row['level'])
     initials=''.join(word[0] for word in p['name'].split()[:2])
-    marks=''.join(f'<li><i class="ss"></i><span class="nm">{e(C(skill,lang))}</span></li>' for skill in skills)
+    def mark(skill):
+        cls=' is-focus' if skill in focus else ''
+        lvl=f'<span class="lv">{e(level_label(best.get(skill),lang))}</span>' if best.get(skill) else ''
+        return f'<li class="{cls.strip()}"><i class="ss"></i><span class="nm">{e(C(skill,lang))}</span>{lvl}</li>'
+    marks=''.join(mark(skill) for skill in skills)
+    match=(f'<p class="pp-match">{T("Matched by skill")}: '+', '.join(e(C(skill,lang)) for skill in focus if skill in skills)+'</p>') if focus else ''
     card=f"""<section class="pp"><div class="pp-cover"><span>{T("Higher School of Business")}</span><b>DegreeOS</b></div>
     <div class="pp-page"><div class="pp-top"><span>{T("Passport of Competencies")}</span><span class="mono">{T("HSE University")}</span></div>
     <div class="pp-id"><div class="photo" aria-hidden="true"><span>{e(initials)}</span></div>
     <dl class="pp-f"><div class="w"><dt>{T("Passport owner")}</dt><dd class="name">{e(p['name'])}</dd></div>
     <div class="w"><dt>{T("Study programme")}</dt><dd>{e(p['program'])}</dd></div></dl></div>
-    <ul class="pp-skills">{marks}</ul><div class="mrz" aria-hidden="true">DEGREEOS&lt;HSE&lt;GSB&lt;&lt;SKILLS&lt;PASSPORT&lt;&lt;&lt;&lt;&lt;&lt;&lt;&lt;&lt;&lt;</div></div></section>"""
+    {match}<ul class="pp-skills">{marks}</ul><div class="mrz" aria-hidden="true">DEGREEOS&lt;HSE&lt;GSB&lt;&lt;SKILLS&lt;PASSPORT&lt;&lt;&lt;&lt;&lt;&lt;&lt;&lt;&lt;&lt;</div></div></section>"""
     out=f'<div class="ledger"><h2>{T("Confirmed skills")} <em>'+str(len(skills))+'</em></h2>'
     last=None
     for r in rows:
         if last!=r['skill']:
             out+=f'<h2 class="skill-name">{e(C(r["skill"],lang))} {level_badge(best.get(r["skill"]),lang)}</h2>'
         last=r['skill']
-        out+=f'<article class="record"><div class="seal" aria-hidden="true"><b>✓</b>ВШБ</div><div><blockquote>{e(r["wording"])}</blockquote><p>{e(C(r["project"],lang))} · {e(C(r["kind"],lang))} · {e(C(r["format"],lang))}</p><small>{e(ROLES[r["teacher"]])} · {e(r["checked"])} · {e(level_label(r["level"],lang))}</small></div></article>'
+        out+=f'<article class="record"><div class="seal" aria-hidden="true"><b>✓</b>ВШБ</div><div><blockquote>{e(r["wording"])}</blockquote><p>'+meta(C(r["project"],lang),C(r["kind"],lang),C(r["format"],lang))+'</p><small>'+meta(ROLES[r["teacher"]],r["checked"],level_label(r["level"],lang))+'</small></div></article>'
     if not rows:
         out+=f'<div class="empty"><b>{T("No confirmations yet")}</b><p>{T("After review, the description of the action confirmed by your lecturer will appear here.")}</p></div>'
     return '<div class="spread">'+out+'</div><div class="side">'+card+sidebar+'</div></div>'
@@ -417,7 +429,7 @@ class Cabinet:
                 for name,(criterion,_) in skills.items():
                     choose=link('/new?'+urlencode({'skill':name}),self.T('Apply')) if self.kind()=='student' else ''
                     entries+=f'<li><h3>{e(C(name,self.lang))}</h3><p>{e(C(criterion,self.lang))}</p>{choose}</li>'
-                branches+=f'<details class="branch"><summary>{e(C(direction,self.lang))} · {len(skills)}</summary><ul>{entries}</ul></details>'
+                branches+=f'<details class="branch"><summary>{e(C(direction,self.lang))} <span class="count">{len(skills)}</span></summary><ul>{entries}</ul></details>'
             return self.page(self.T('Competency tree'),intro(self.T('Competency tree'),self.T('Choose a direction to see its skills and review criteria.'))+branches)
         if path=='/' and self.kind()=='student':
             p=db.execute('select * from profiles where id=?',(self.role,)).fetchone()
@@ -439,7 +451,7 @@ class Cabinet:
             if path!='/':
                 p=db.execute(sql+' and id=?',(OK,path.split('/')[-1])).fetchone()
                 if not p: raise Problem(404,self.T('Passport is not available'))
-                return self.page(self.T('Passport of Competencies'),intro(e(p['name']),e(p['program']))+passport(db,p,link('mailto:'+p['email'],self.T('Message the student')),self.lang))
+                return self.page(self.T('Passport of Competencies'),intro(e(p['name']),e(p['program']))+passport(db,p,link('mailto:'+p['email'],self.T('Message the student')),self.lang,self.q.getlist('skill')))
             name=self.q.get('name','')
             picked=[x for x in self.q.getlist('skill') if x in SKILLS]
             fit=employer_fit(db,picked,self.lang)
@@ -451,7 +463,7 @@ class Cabinet:
             for p in db.execute(sql,(OK,)):
                 skills=[r[0] for r in db.execute('select distinct skill from apps where student=? and status=?',(p['id'],OK))]
                 if name.casefold() in p['name'].casefold() and all(k in skills for k in picked):
-                    cards+=f'<article><h2>{e(p["name"])}</h2><p>{e(p["program"])} · {e(", ".join(C(k,self.lang) for k in skills))}</p>'+link('/passport/'+p['id'],self.T('Open passport'))+' '+link('mailto:'+p['email'],self.T('Message the student'))+'</article>'
+                    cards+=f'<article><h2>{e(p["name"])}</h2><p>'+meta(p["program"],', '.join(C(k,self.lang) for k in skills))+'</p>'+link('/passport/'+p['id']+('?'+urlencode([('skill',k) for k in picked]) if picked else ''),self.T('Open passport'))+' '+link('mailto:'+p['email'],self.T('Message the student'))+'</article>'
             return self.page(self.T('Catalogue'),intro(self.T('Student catalogue'))+'<div class="catalog"><article>'+filters+'</article><section>'+fit+(cards or '<article>'+self.T('Nothing matches your search. No published passports.')+'</article>')+'</section></div>')
         if re.fullmatch(r'/file/\d+',path):
             i=path.split('/')[-1]
@@ -481,7 +493,7 @@ def grouped_apps(rows,lang='en'):
         out+=f'<section class="app-group"><h2>{e(C(skill,lang))} <em>{len(items)}</em></h2>'
         for a in items:
             lvl=level_badge(a['level'],lang) if a['status']==OK else ''
-            out+=f'<a class="row" href="/app/{a["id"]}">{badge(a["status"],lang)}{lvl}<h3>{e(a["project"])}</h3><small>{e(C(a["kind"],lang))} · {e(C(a["format"],lang))} · {e(a["period"] or "")} →</small></a>'
+            out+=f'<a class="row" href="/app/{a["id"]}">{badge(a["status"],lang)}{lvl}<h3>{e(a["project"])}</h3><small>'+meta(C(a["kind"],lang),C(a["format"],lang),a["period"] or '')+'</small></a>'
         out+='</section>'
     return out
 
@@ -501,7 +513,7 @@ def review_queue(db,teacher,lang='en'):
     T=lambda key,*a: _t(key,lang,*a)
     rows=db.execute("select a.id,a.skill,a.student,p.name student_name,(select min(at) from events where app=a.id) submitted from apps a left join profiles p on p.id=a.student where a.teacher=? and a.status=? order by submitted, a.id",(teacher,PENDING)).fetchall()
     if not rows: return f'<section class="queue-sum"><h2>{T("Review queue")}</h2><p class="sub">{T("All applications are processed.")}</p></section>'
-    items=''.join(f'<li><a href="/app/{r["id"]}">{e(r["skill"])}</a><small>{e(r["student_name"] or r["student"])} · {T("submitted")} {e(r["submitted"] or "—")} {T("UTC")}</small></li>' for r in rows[:5])
+    items=''.join(f'<li><a href="/app/{r["id"]}">{e(r["skill"])}</a><small>'+meta(r["student_name"] or r["student"],f'{T("submitted")} {r["submitted"] or "—"} {T("UTC")}')+'</small></li>' for r in rows[:5])
     return (f'<section class="queue-sum"><div class="queue-head"><div><h2>{T("Review queue")}</h2><p class="sub">{T("Applications wait for your decision. Start with the oldest.")}</p></div>'
             f'<div class="queue-count"><b>{len(rows)}</b><span>{T("waiting for review")}</span></div></div>'
             f'<ol class="queue-list">{items}</ol>'
@@ -547,7 +559,7 @@ def review(db,a,role,lang='en'):
     i=a['id']
     teacher=role==a['teacher']
     files=db.execute('select id,label,name from files where app=? order by id',(i,)).fetchall()
-    b=badge(a['status'],lang)+level_badge(a['level'],lang)+intro(e(a['skill']),e(a['project'])+' · '+e(a['kind'])+' · '+e(a['format'])+' · '+e(a['period']))
+    b=badge(a['status'],lang)+level_badge(a['level'],lang)+intro(e(a['skill']),meta(a['project'],C(a['kind'],lang),C(a['format'],lang),a['period']))
     b+=f'<article><h2>{T("Criterion")}</h2><p class=criterion>'+e(C(SKILLS[a['skill']][0],lang))+f'</p><h3>{T("Student statement")}</h3><p>'+e(a['claim'])+'</p>'
     if a['others']: b+=f'<h3>{T("Contributions of other participants")}</h3><p>'+e(a['others'])+'</p>'
     b+=f'<h3>{T("Evidence")}</h3><p>{T("Evidence fragment · ")}'+e(a['fragment'])+'</p>'
@@ -565,7 +577,7 @@ def review(db,a,role,lang='en'):
         if data.get('level') in LEVELS:
             b+=f'<p>{T("AI suggests level")}: <b>'+e(level_label(data['level'],lang))+'</b></p>'
         if data.get('provider'):
-            b+='<p><b>'+e(data['provider'])+'</b> · '+e(data['model'])+'<br>'+T('Response received ')+e(data['received_at'])+'<br>'+T('Response ID: ')+e(data['completion_id'])+'</p>'
+            b+='<p><b>'+e(data['provider'])+'</b> '+meta(data['model'])+'<br>'+T('Response received ')+e(data['received_at'])+'<br>'+T('Response ID: ')+e(data['completion_id'])+'</p>'
         elif data.get('source'): b+='<small>'+T('Source · ')+e(data['source'])+'</small>'
         for key,label in ai_review.LABELS.items():
             if data.get(key): b+='<h3>'+(LABELS_EN.get(label,label) if lang=='en' else label)+'</h3><p>'+e(data[key])+'</p>'
@@ -586,7 +598,7 @@ def review(db,a,role,lang='en'):
     if teacher: b+='</section>'
     b+=f'<article><h2>{T("Application history")}</h2><small>{T("Lecturer · ")}'+e(ROLES.get(a['teacher'],T('Waiting for expert')))+'</small>'
     for r in db.execute('select * from events where app=? order by id',(i,)):
-        b+=f'<p><b>{e(actor_name(db,r["actor"]))}</b> · {e(r["at"])} {T("UTC")}<br>{e(history_text(r["message"],lang))}</p>'
+        b+=f'<p><b>{e(actor_name(db,r["actor"]))}</b> '+meta(f'{r["at"]} {T("UTC")}')+f'<br>{e(history_text(r["message"],lang))}</p>'
     b+='</article>'
     symbols={'oral':'save','ask':'message','approve':'check','reject':'close','reply':'send'}
     variants={'oral':'secondary','ask':'secondary','approve':'success','reject':'danger','reply':'primary'}

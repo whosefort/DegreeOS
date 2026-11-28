@@ -188,6 +188,7 @@ RU = {
     'Question · ': 'Вопрос · ',
     'Clarification · ': 'Уточнение · ',
     'Reply': 'Ответ',
+    'Matched by skill': 'Найдено по навыку',
     'Choose a level from 1 to 3': 'Выберите уровень от 1 до 3',
     'Skill level': 'Уровень навыка',
     'AI suggests level': 'ИИ предлагает уровень',

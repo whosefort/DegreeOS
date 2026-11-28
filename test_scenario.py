@@ -47,6 +47,8 @@ class Scenario(unittest.TestCase):
             self.assertIn('Open passport',request('employer',catalog))
             page=request('employer','/passport/anna')
             for s in [wording,'mailto:anna@example.org','Intermediate']: self.assertIn(s,page)
+            focused=request('employer','/passport/anna?'+urlencode([('skill',skill)]))
+            for value in ['Matched by skill',server.C(skill,'en'),'Intermediate']: self.assertIn(value,focused)
             for s in [question,'history.txt','Сверены автор']: self.assertNotIn(s,page)
             request('employer',app,status=403)
             request('employer','/file/3',status=403)
