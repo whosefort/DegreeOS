@@ -8,6 +8,9 @@ LANGS = ('en', 'ru')
 DEFAULT = 'en'
 
 RU = {
+    'The model returned duplicate JSON fields.': 'Модель вернула повторяющиеся поля JSON.',
+    'The model returned an oversized or overly complex JSON response.': 'Ответ JSON слишком большой или сложный.',
+    'The model response was cut off. Run the review again.': 'Ответ модели оборвался. Запустите разбор снова.',
     'The model is checking the materials…': 'Модель проверяет материалы…',
     'The AI provider did not respond in time. Run the review again in a moment.': 'ИИ-провайдер не ответил вовремя. Подождите немного и запустите разбор снова.',
     'Suggested action': 'Рекомендуемое действие',

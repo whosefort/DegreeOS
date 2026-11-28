@@ -195,6 +195,13 @@ class Scenario(unittest.TestCase):
         self.assertIn('ИИ-провайдер не ответил вовремя',client.get(first.headers['location']).text)
         client.cookies.delete('lang')
         self.assertIn('could not be completed',client.get(second.headers['location']).text)
+        with patch('ai_review.extract_json',side_effect=server.ai_review.ReviewError('bad_json','Invalid JSON')):
+            with patch.object(httpx.HTTPTransport,'handle_request',side_effect=respond):
+                self.assertEqual(client.post(manual).status_code,303)
+        page=client.get(first.headers['location']).text
+        self.assertIn('data-pending="0"',page)
+        self.assertIn('Invalid JSON',page)
+        self.assertIn('Response ID: test',page)
         for role in ['anna','finance','employer']:
             client.post('/login',data={'role':role,'password':'hackathon2026'})
             self.assertEqual(client.post(manual).status_code,403)
@@ -216,6 +223,17 @@ class AiFormatTests(unittest.TestCase):
         self.assertIn('level',ctx.exception.missing)
         with self.assertRaises(ai_review.ReviewError):
             ai_review.extract_json('no json here')
+
+    def test_rejects_ambiguous_or_invalid_json(self):
+        import ai_review
+        for content in ('{"level":1,"level":2}', '{'*65, '['*2000+'{'+']'*2000, '{"level":'):
+            with self.subTest(content=content[:40]), self.assertRaises(ai_review.ReviewError):
+                ai_review.extract_json(content)
+        report=dict(rating='Частично',level=2,criteria='Valid',authorship='Author',
+                    reason='Reason',recommendation='Check')
+        for change in ({'level':'2'},{'criteria':'  '},{'extra':'unexpected'}):
+            with self.subTest(change=change), self.assertRaises(ai_review.ReviewError):
+                ai_review.validate({**report,**change})
 
     def test_local_assessment_reads_demo_materials(self):
         import ai_review

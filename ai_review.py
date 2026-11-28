@@ -8,7 +8,7 @@ from pathlib import Path
 from typing import Literal
 
 from openai import APITimeoutError, OpenAI, OpenAIError, Timeout
-from pydantic import BaseModel, Field, ValidationError
+from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 LABELS={'criteria':'Критерий и фрагменты','authorship':'Основания личного вклада','reason':'Обоснование оценки','recommendation':'Рекомендация','question':'Уточняющий вопрос'}
 
@@ -18,6 +18,8 @@ RUBRIC={1:'Начальный: действие выполнено по обра
 
 
 class Assessment(BaseModel):
+    model_config = ConfigDict(strict=True, str_strip_whitespace=True, extra="forbid")
+
     rating: Literal['Убедительно','Частично','Недостаточно данных']
     level: int = Field(ge=1, le=3)
     criteria: str = Field(min_length=1, max_length=2500)
@@ -80,17 +82,31 @@ def instructions():
     )
 
 
+def unique_fields(pairs):
+    fields = {}
+    for key, value in pairs:
+        if key in fields:
+            raise ReviewError('bad_json', 'The model returned duplicate JSON fields.')
+        fields[key] = value
+    return fields
+
+
 def extract_json(content):
-    """Достаёт JSON из ответа модели: чистый, в ```-блоке или с текстом вокруг."""
+    """Find a bounded, complete report inside the provider's response."""
     if not isinstance(content, str) or not content.strip():
         raise ReviewError('empty', 'Модель вернула пустой ответ.')
+    if len(content) > 32768 or content.count('{') > 64:
+        raise ReviewError('bad_json', 'The model returned an oversized or overly complex JSON response.')
     text = re.sub(r'<think>.*?</think>', '', content, flags=re.S | re.I).strip()
-    decoder = json.JSONDecoder()
+    decoder = json.JSONDecoder(object_pairs_hook=unique_fields)
     first_object = None
+    consumed = 0
     for match in re.finditer(r'\{', text):
+        if match.start() < consumed:
+            continue
         try:
-            candidate, _ = decoder.raw_decode(text, match.start())
-        except json.JSONDecodeError:
+            candidate, consumed = decoder.raw_decode(text, match.start())
+        except (ValueError, RecursionError):
             continue
         if not isinstance(candidate, dict):
             continue
@@ -149,6 +165,8 @@ def analyze_application(application, criterion, evidence, messages):
     if getattr(message, 'refusal', None):
         raise ReviewError('refusal', f'Модель отказалась проверять материалы: {message.refusal}')
     try:
+        if response.choices[0].finish_reason == 'length':
+            raise ReviewError('truncated', 'The model response was cut off. Run the review again.')
         report = validate(extract_json(message.content))
     except ReviewError as exc:
         logging.getLogger(__name__).warning(
