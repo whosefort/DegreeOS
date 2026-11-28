@@ -597,12 +597,12 @@ def review(db,a,role,lang='en'):
         for key,label in ai_review.LABELS.items():
             if data.get(key): b+='<h3>'+(LABELS_EN.get(label,label) if lang=='en' else label)+'</h3><p>'+e(data[key])+'</p>'
         b+='</details>'
-    elif teacher and ai_error:
+    if teacher and ai_error:
         missing=''.join(f'<li>{e(item)}</li>' for item in ai_error.get('missing') or [])
-        b+='<div class="ai-error" id="analysis-error" role="alert"><b>'+T('The review could not be completed')+'</b><p>'+e(ai_error.get('message',''))+'</p>'
+        b+='<div class="ai-error" id="analysis-error" role="alert"><b>'+T('The review could not be completed')+'</b><p>'+e(T('The AI provider did not respond in time. Run the review again in a moment.') if ai_error.get('code')=='timeout' or 'APITimeoutError' in ai_error.get('message','') else T(ai_error.get('message','')))+'</p>'
         if missing: b+='<p>'+T('Missing or invalid fields')+':</p><ul>'+missing+'</ul>'
-        b+='<p>'+T('Add the missing materials or fix the fields above, then run the review again.')+'</p></div>'
-    elif teacher:
+        b+='</div>'
+    elif teacher and not report:
         b+=f'<details><summary>{T("Preliminary AI review: Demo example")}</summary><p><b>{T("Not enough data.")}</b> '+T('Compare the elements of the criterion with the fragment «{}». The content of the materials has not been checked automatically.',a['fragment'])+'</p>'
         if a['url']: b+=f'<p>{T("The link cannot be reviewed automatically in demo mode. Open it manually.")}</p>'
         labels={f['label'] for f in files}

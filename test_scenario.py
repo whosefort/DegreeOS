@@ -167,13 +167,24 @@ class Scenario(unittest.TestCase):
         for value in ['Preliminary AI review: Частично','Closerouter','deepseek/deepseek-v4.1-flash-1017','Response ID: test','Response received','data-action="approve"']:
             self.assertIn(value,teacher_page)
         manual=first.headers['location']+'/analyze'
-        with patch.object(httpx.HTTPTransport,'handle_request',side_effect=respond):
+        retries=[]
+        def retry_once(request):
+            retries.append(request)
+            if len(retries)==1: return timeout(request)
+            return respond(request)
+        with patch.object(httpx.HTTPTransport,'handle_request',side_effect=retry_once):
             before=len(calls)
             self.assertEqual(client.post(manual).status_code,303)
             self.assertEqual(len(calls),before+1)
+            self.assertEqual(len(retries),2)
         with patch.object(httpx.HTTPTransport,'handle_request',side_effect=timeout):
             self.assertEqual(client.post(manual).status_code,303)
-        self.assertIn('Response ID: test',client.get(first.headers['location']).text)
+        page=client.get(first.headers['location']).text
+        self.assertIn('Response ID: test',page)
+        self.assertIn('The AI provider did not respond in time.',page)
+        client.cookies.set('lang','ru')
+        self.assertIn('ИИ-провайдер не ответил вовремя',client.get(first.headers['location']).text)
+        client.cookies.delete('lang')
         self.assertIn('could not be completed',client.get(second.headers['location']).text)
         for role in ['anna','finance','employer']:
             client.post('/login',data={'role':role,'password':'hackathon2026'})

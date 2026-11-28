@@ -7,7 +7,7 @@ import re
 from pathlib import Path
 from typing import Literal
 
-from openai import OpenAI, OpenAIError
+from openai import APITimeoutError, OpenAI, OpenAIError, Timeout
 from pydantic import BaseModel, Field, ValidationError
 
 LABELS={'criteria':'Критерий и фрагменты','authorship':'Основания личного вклада','reason':'Обоснование оценки','recommendation':'Рекомендация','question':'Уточняющий вопрос'}
@@ -120,7 +120,7 @@ def analyze_application(application, criterion, evidence, messages):
         key = os.getenv('CLOSEROUTER_API_KEY')
         endpoint = CLOSEROUTER_URL if key else os.environ['AI_BASE_URL']
         model = CLOSEROUTER_MODEL if key else os.environ['AI_MODEL']
-        with OpenAI(api_key=key or os.environ['AI_API_KEY'], base_url=endpoint, timeout=30, max_retries=0) as client:
+        with OpenAI(api_key=key or os.environ['AI_API_KEY'], base_url=endpoint, timeout=Timeout(45, connect=5), max_retries=1) as client:
             response = client.chat.completions.create(
                 model=model,
                 response_format={'type': 'json_object'},
@@ -128,6 +128,9 @@ def analyze_application(application, criterion, evidence, messages):
                     {'role': 'system', 'content': instructions()},
                     {'role': 'user', 'content': json.dumps(payload, ensure_ascii=False)},
                 ])
+    except APITimeoutError as exc:
+        logging.getLogger(__name__).warning('CloseRouter не ответил после повторного запроса')
+        raise ReviewError('timeout', 'The AI provider did not respond in time. Run the review again in a moment.') from exc
     except OpenAIError as exc:
         logging.getLogger(__name__).warning('ИИ-разбор недоступен (%s)', type(exc).__name__)
         raise ReviewError('provider', f'Провайдер вернул ошибку: {type(exc).__name__}. Проверьте ключ и доступность модели.') from exc

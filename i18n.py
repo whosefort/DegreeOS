@@ -8,6 +8,7 @@ LANGS = ('en', 'ru')
 DEFAULT = 'en'
 
 RU = {
+    'The AI provider did not respond in time. Run the review again in a moment.': 'ИИ-провайдер не ответил вовремя. Подождите немного и запустите разбор снова.',
     'Suggested action': 'Рекомендуемое действие',
     # Общие
     'Passport of Competencies': 'Паспорт компетенций',
