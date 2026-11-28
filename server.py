@@ -145,7 +145,7 @@ LOGIN_PAGES=[
     ('Как подтвердить','<h3>Как подтвердить навык</h3><ol class="pp-steps"><li>Опишите личное действие и решение, которое вы приняли.</li><li>Приложите файл, фрагмент текста или ссылку. Ссылка необязательна.</li><li>Преподаватель проверит материалы. Он может задать уточнение, провести устную проверку, подтвердить или отклонить заявку.</li><li>После подтверждения формулировка появится в паспорте.</li></ol>'),
     ('Что даёт паспорт','<h3>Что даёт паспорт</h3><ul class="pp-plus"><li>Работодатели находят студентов по подтверждённым навыкам.</li><li>Несколько подтверждений одного навыка собираются под одним заголовком.</li><li>Публикацией управляет студент. Если её отключить, прямая ссылка на паспорт перестаёт открываться.</li></ul>'),
 ]
-def login_book():
+def login_book(cta=''):
     leaves=''.join(f'<div class="lp-leaf pp-leaf{" is-active" if i==0 else ""}" role="group" aria-roledescription="страница" aria-label="{i+1} из {len(LOGIN_PAGES)}: {e(t)}">{b}</div>' for i,(t,b) in enumerate(LOGIN_PAGES))
     dots=''.join(f'<button type="button" class="pp-dot" data-go="{i}" aria-label="Страница {i+1}: {e(t)}"></button>' for i,(t,_) in enumerate(LOGIN_PAGES))
     ctrl=('<nav class="pp-ctrl lp-ctrl" aria-label="Листание">'
@@ -153,7 +153,7 @@ def login_book():
           f'<div class="pp-dots">{dots}</div>'
           f'<button type="button" class="pp-btn" data-next aria-label="Следующая страница">{icon("arrow")}</button>'
           f'<span class="pp-count" aria-live="polite">1 из {len(LOGIN_PAGES)}</span></nav>')
-    return f'<section class="front front-book" data-book><small>НИУ ВШЭ · Высшая школа бизнеса</small><div class="pp-stage lp-stage" tabindex="0" aria-label="Описание сервиса, листайте стрелками">{leaves}</div>{ctrl}<div class="lp-foot"><footer>DegreeOS</footer><div class="front-mark" aria-hidden="true">ВШБ</div></div></section><script src="/book.js"></script>'
+    return f'<section class="front front-book" data-book><small>НИУ ВШЭ · Высшая школа бизнеса</small><div class="pp-stage lp-stage" tabindex="0" aria-label="Описание сервиса, листайте стрелками">{leaves}</div>{ctrl}<div class="lp-foot"><footer>DegreeOS</footer><div class="front-mark" aria-hidden="true">ВШБ</div></div>{cta}</section><script src="/book.js"></script>'
 
 
 class Problem(Exception):
@@ -192,7 +192,10 @@ class Cabinet:
             initials=''.join(w[0] for w in ROLES[self.role].split()[:2])
             who=f'<span class="av">{e(initials)}</span><div>{e(ROLES[self.role])}<small>{role_label}</small></div>'+form('/logout',button('Выйти','exit','quiet'))
         return self.sendbody(status,f'<!doctype html><html lang="ru"><meta charset=utf-8><meta name=viewport content="width=device-width, initial-scale=1"><title>{e(title)} · Паспорт компетенций</title><link rel=stylesheet href="/style.css"><script defer src="/controls.js"></script><script defer src="/book.js"></script><header class="bar"><a class="brand" href="/"><i aria-hidden="true">◈</i>DegreeOS</a><nav class="views">{menu}</nav><aside class="who">{who}</aside></header><main>{body}</main></html>')
-    def login_page(self,role,error=False):
+    def landing_page(self):
+        cta='<p class="lp-cta">'+link('/login','Войти в кабинет')+'</p>'
+        return self.page('Паспорт компетенций','<div class="landing">'+login_book(cta)+'</div>')
+    def login_page(self,role=None,error=False):
         accounts={'anna':('Студент','Анна Соколова · Бакалавриат ВШБ'),
                   'strategy':('Преподаватель','Мария Волкова · Стратегия'),
                   'finance':('Преподаватель','Илья Орлов · Финансы и SQL'),
@@ -203,7 +206,7 @@ class Cabinet:
         notice='<p role="alert">Неверный пароль. Попробуйте ещё раз.</p>' if error else ''
         fields=f'<fieldset class="role-picks"><legend>Кабинет</legend>{picks}</fieldset><label>Пароль<input type="password" name="password" autocomplete="current-password" required></label>'+notice+button('Войти','arrow')
         demo_names={'anna':'Анна · студент','strategy':'Мария · стратегия','finance':'Илья · финансы и SQL','employer':'Работодатель'}
-        chips=''.join(f'<a class="demo-chip" href="/?role={key}">{e(name)}</a>' for key,name in demo_names.items())
+        chips=''.join(f'<a class="demo-chip" href="/login?role={key}">{e(name)}</a>' for key,name in demo_names.items())
         note='' if production() else '<p class="demo-note">Пилотный пароль для всех кабинетов: <code>hackathon2026</code></p>'
         panel=('<h2>Вход в DegreeOS</h2><p class="sub">Выберите кабинет и введите пароль.</p>'+form('/login',fields)
                +'<div class="demo"><p class="demo-title">Демо-кабинеты</p><nav class="demo-list" aria-label="Демо-кабинеты">'+chips+'</nav>'+note+'</div>')
@@ -298,8 +301,9 @@ class Cabinet:
         if path in ['/style.css','/form.js','/controls.js','/book.js']:
             return self.sendbody(200,(ROOT/path[1:]).read_bytes(),'text/css' if path.endswith('css') else 'text/javascript; charset=utf-8')
         if not self.role:
+            if path=='/login': return self.login_page(self.q.get('role'))
             if path!='/': raise Problem(403,'Войдите в демонстрационный кабинет')
-            return self.login_page(self.q.get('role'))
+            return self.landing_page()
         if path=='/skills':
             branches=''
             for direction,skills in TREE.items():
@@ -556,7 +560,7 @@ async def submit(request:Request, background_tasks:BackgroundTasks):
             else: cabinet.fields[key]=value
     return await run_in_threadpool(dispatch,request,cabinet,background_tasks)
 
-for path in ['/','/skills','/apps','/new','/app/{app_id:int}','/file/{file_id:int}','/passport/{student}','/style.css','/form.js','/controls.js','/book.js']:
+for path in ['/','/login','/skills','/apps','/new','/app/{app_id:int}','/file/{file_id:int}','/passport/{student}','/style.css','/form.js','/controls.js','/book.js']:
     app.add_api_route(path,read_page,methods=['GET'])
 for path in ['/login','/logout','/settings','/new','/app/{app_id:int}/{action}']:
     app.add_api_route(path,submit,methods=['POST'])

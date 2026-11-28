@@ -262,3 +262,8 @@ form[aria-busy=true] button:disabled{opacity:.65;cursor:progress}form [role=stat
 .fit-note{margin:14px 0 0;font-size:14px;color:var(--mute)}
 .fit .sub{margin:4px 0 0}
 @media(max-width:480px){.queue-count b,.fit-count b{font-size:32px}.path,.queue-sum,.fit{padding:18px}}
+.landing{max-width:520px;margin:clamp(24px,6vh,72px) auto 0}
+.landing .front-book{min-height:min(640px,calc(100vh - 180px))}
+.lp-cta{margin:20px 0 0}
+.lp-cta .button{min-height:48px;padding:10px 22px;font-size:16px}
+.lp-cta .button.secondary{background:transparent;color:#fff;border:1px solid rgb(255 255 255/.45)}

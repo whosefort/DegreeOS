@@ -124,11 +124,11 @@ class Scenario(unittest.TestCase):
             client=self.enterContext(TestClient(server.app,base_url='https://testserver',follow_redirects=False))
         self.assertEqual(client.get('/healthz').json(),{'status':'ok'})
         front=client.get('/').text
-        self.assertEqual(front.count('type="password"'),1)
-        self.assertNotIn(' checked ',front)
+        self.assertEqual(front.count('type="password"'),0)
+        self.assertIn('href="/login"',front)
         for role in server.ROLES:
-            self.assertIn('name="role" value="'+role+'"',front)
-            selected=client.get('/',params={'role':role})
+            self.assertIn('href="/login?role='+role+'"',client.get('/login').text)
+            selected=client.get('/login',params={'role':role})
             self.assertEqual(selected.text.count('type="password"'),1)
             self.assertRegex(selected.text,r'value="'+role+'" checked required')
             self.assertNotIn('sid',client.cookies)
