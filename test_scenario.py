@@ -197,6 +197,10 @@ class AiFormatTests(unittest.TestCase):
         data={'rating':'Убедительно','level':3,'criteria':'c','authorship':'a','reason':'r','recommendation':'rec','question':''}
         fenced='Вот результат:\n```json\n'+_json.dumps(data,ensure_ascii=False)+'\n```'
         self.assertEqual(ai_review.extract_json(fenced)['level'],3)
+        wrapped='<think>{"level": 1}</think>\n{}\n'+_json.dumps(data)+'\nГотово.'
+        self.assertEqual(ai_review.validate(ai_review.extract_json(wrapped))['level'],3)
+        self.assertEqual(ai_review.extract_json(_json.dumps(data)+'\nГотово.')['level'],3)
+
         self.assertEqual(ai_review.validate(data)['level'],3)
         with self.assertRaises(ai_review.ReviewError) as ctx:
             ai_review.validate({k:v for k,v in data.items() if k!='level'})

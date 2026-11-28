@@ -82,21 +82,30 @@ def instructions():
 
 def extract_json(content):
     """Достаёт JSON из ответа модели: чистый, в ```-блоке или с текстом вокруг."""
-    if not isinstance(content, str):
+    if not isinstance(content, str) or not content.strip():
         raise ReviewError('empty', 'Модель вернула пустой ответ.')
-    text = content.strip()
-    fence = re.search(r'```(?:json)?\s*(.*?)```', text, flags=re.S | re.I)
-    if fence:
-        text = fence.group(1).strip()
-    if not text.startswith('{'):
-        start, end = text.find('{'), text.rfind('}')
-        if start == -1 or end <= start:
-            raise ReviewError('not_json', 'Ответ модели не содержит JSON-объекта.', ['JSON'])
-        text = text[start:end + 1]
-    try:
-        return json.loads(text)
-    except json.JSONDecodeError as exc:
-        raise ReviewError('bad_json', f'Ответ модели — некорректный JSON: {exc.msg}.', ['JSON']) from exc
+    text = re.sub(r'<think>.*?</think>', '', content, flags=re.S | re.I).strip()
+    decoder = json.JSONDecoder()
+    first_object = None
+    for match in re.finditer(r'\{', text):
+        try:
+            candidate, _ = decoder.raw_decode(text, match.start())
+        except json.JSONDecodeError:
+            continue
+        if not isinstance(candidate, dict):
+            continue
+        if first_object is None:
+            first_object = candidate
+        try:
+            Assessment.model_validate(candidate)
+            return candidate
+        except ValidationError:
+            continue
+    if first_object is not None:
+        return first_object
+    if '{' in text:
+        raise ReviewError('bad_json', 'Ответ модели содержит неполный или некорректный JSON.', ['JSON'])
+    raise ReviewError('not_json', 'Ответ модели не содержит JSON-объекта.', ['JSON'])
 
 
 def validate(report):
@@ -139,7 +148,13 @@ def analyze_application(application, criterion, evidence, messages):
     message = response.choices[0].message
     if getattr(message, 'refusal', None):
         raise ReviewError('refusal', f'Модель отказалась проверять материалы: {message.refusal}')
-    report = validate(extract_json(message.content))
+    try:
+        report = validate(extract_json(message.content))
+    except ReviewError as exc:
+        logging.getLogger(__name__).warning(
+            'CloseRouter completion could not be parsed: id=%s finish=%s error=%s fields=%s',
+            response.id, response.choices[0].finish_reason, exc.code, exc.missing)
+        raise
     report.update(provider='Closerouter' if key else 'Настроенный API',
                   model=response.model or model, completion_id=response.id,
                   received_at=datetime.now(timezone.utc).isoformat(timespec='seconds'))
