@@ -27,7 +27,7 @@ ROOT = Path(__file__).resolve().parent
 DB = os.environ.get('PASSPORT_DB', str(ROOT / 'passport.sqlite3'))
 ROLES = {'anna':'Сарган Кефалев', 'strategy':'Ставрида Морская', 'finance':'Налим Угрюмов', 'employer':'Плотва Речкина'}
 DEMO_KIND = {'anna':'student', 'strategy':'lecturer', 'finance':'lecturer', 'employer':'employer'}
-from competencies import COURSES, SKILLS, TREE, seed_sql
+from competencies import COURSES, SKILLS, TREE, seed_sql, seed_demo_students
 CATALOG_QUERY = """SELECT * FROM profiles p WHERE published=1 AND EXISTS
     (SELECT 1 FROM apps WHERE student=p.id AND status=?)"""
 PROJECT_EXAMPLE = {
@@ -72,6 +72,7 @@ def init():
 
         db.execute('create table if not exists ai_jobs(app integer primary key, token text, started real)')
         seed_app=seed_sql(db)
+        seed_demo_students(db)
         for skill, (_, experts) in SKILLS.items():
             if experts:
                 waiting=db.execute('select id from apps where status=? and teacher is null and skill=?',(WAIT,skill)).fetchall()
@@ -458,9 +459,9 @@ def student_path(db,student,lang='en'):
 
 def review_queue(db,teacher,lang='en'):
     T=lambda key,*a: _t(key,lang,*a)
-    rows=db.execute("select a.id,a.skill,a.student,(select min(at) from events where app=a.id) submitted from apps a where a.teacher=? and a.status=? order by submitted, a.id",(teacher,PENDING)).fetchall()
+    rows=db.execute("select a.id,a.skill,a.student,p.name student_name,(select min(at) from events where app=a.id) submitted from apps a left join profiles p on p.id=a.student where a.teacher=? and a.status=? order by submitted, a.id",(teacher,PENDING)).fetchall()
     if not rows: return f'<section class="queue-sum"><h2>{T("Review queue")}</h2><p class="sub">{T("All applications are processed.")}</p></section>'
-    items=''.join(f'<li><a href="/app/{r["id"]}">{e(r["skill"])}</a><small>{e(ROLES.get(r["student"],r["student"]))} · {T("submitted")} {e(r["submitted"] or "—")} {T("UTC")}</small></li>' for r in rows[:5])
+    items=''.join(f'<li><a href="/app/{r["id"]}">{e(r["skill"])}</a><small>{e(r["student_name"] or r["student"])} · {T("submitted")} {e(r["submitted"] or "—")} {T("UTC")}</small></li>' for r in rows[:5])
     return (f'<section class="queue-sum"><div class="queue-head"><div><h2>{T("Review queue")}</h2><p class="sub">{T("Applications wait for your decision. Start with the oldest.")}</p></div>'
             f'<div class="queue-count"><b>{len(rows)}</b><span>{T("waiting for review")}</span></div></div>'
             f'<ol class="queue-list">{items}</ol>'

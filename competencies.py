@@ -65,3 +65,42 @@ def seed_sql(db):
     db.execute('insert into ai_reports values(?,?,?)',(app,revision,json.dumps(report,ensure_ascii=False)))
     db.execute('insert into seeded_cases values(?,?)',('anna-sql-v1',app))
     return app
+
+
+DEMO_STUDENTS = [
+    # id, имя, программа, email, опубликован, подтверждённые навыки (навык, проект, формулировка, преподаватель)
+    ('semga','Сёмга Форелевна','Бакалавриат ВШБ','semga@example.org',1,[
+        ('SQL','Прикладная аналитика','Написала запрос с группировкой по каналам и сверила его с контрольными данными.','finance'),
+        ('Python','Курсовая','Подготовила воспроизводимую обработку выгрузки и объяснила обработку пропусков.','finance'),
+    ], ('Визуализация данных','Учебный отчёт по продажам','На разборе объяснила выбор графика и единицы измерения.','finance')),
+    ('osetr','Осётр Белугин','Бакалавриат ВШБ','osetr@example.org',1,[
+        ('Конкурентный анализ','Кейс-чемпионат','Сравнила пять конкурентов по цене, охвату и каналам и обосновала выбор трёх.','strategy'),
+        ('Исследование аудитории','Курсовая','Провёл пять интервью и выделил два сегмента с разными мотивами покупки.','strategy'),
+    ], ('Позиционирование продукта','Стратегический проект','Выделил сегмент и сформулировал ценностное предложение, сверил его с альтернативами.','strategy')),
+    ('lesh','Лещ Карасёв','Бакалавриат ВШБ','lesh@example.org',0,[
+        ('Юнит-экономика','Курсовая','Рассчитал выручку и переменные затраты на единицу и условия окупаемости.','finance'),
+    ], ('Финансовое моделирование','Модель кофейни','Построил модель денежных потоков и проверил чувствительность к аренде.','finance')),
+    ('kefal','Кефаль Сардинова','Бакалавриат ВШБ','kefal@example.org',1,[
+        ('Визуализация данных','Хакатон','Выбрала график для динамики и подписала единицы измерения.','strategy'),
+    ], ('Исследование аудитории','Хакатон','Опросила 30 участников и выделила закономерность в выборе тарифа.','strategy')),
+]
+
+
+def seed_demo_students(db):
+    """Демо-студенты с подтверждениями и заявками на проверке. Один раз, по флагу в seeded_cases."""
+    db.execute('create table if not exists seeded_cases(name text primary key, app integer not null)')
+    if db.execute("select 1 from seeded_cases where name='demo-students-v1'").fetchone(): return
+    for sid,name,program,email,published,confirmed,pending in DEMO_STUDENTS:
+        if db.execute('select 1 from profiles where id=?',(sid,)).fetchone(): continue
+        db.execute('insert into profiles values(?,?,?,?,?)',(sid,name,program,email,published))
+        for skill,project,wording,teacher in confirmed:
+            app=db.execute("""insert into apps(student,skill,kind,project,period,format,claim,others,fragment,url,teacher,status,basis,wording,checked)
+                values(?,?,'Курсовая',?,'2026',?,?,'','','',?,'Подтверждено','Проверено по материалам.',?,'2026-05-18')""",
+                (sid,skill,project,'Индивидуальная работа',wording,teacher,wording)).lastrowid
+            db.execute('insert into events(app,actor,message) values(?,?,?)',(app,teacher,'Подтверждено · '+wording))
+        skill,project,claim,teacher=pending
+        app=db.execute("""insert into apps(student,skill,kind,project,period,format,claim,others,fragment,url,teacher,status,oral)
+            values(?,?,'Курсовая',?,'2026','Индивидуальная работа',?,'','','',?,'На проверке',0)""",
+            (sid,skill,project,claim,teacher)).lastrowid
+        db.execute('insert into events(app,actor,message) values(?,?,?)',(app,sid,'Заявка отправлена'))
+    db.execute("insert into seeded_cases values('demo-students-v1',0)")
