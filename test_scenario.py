@@ -167,6 +167,15 @@ class Scenario(unittest.TestCase):
         for value in ['Preliminary AI review: Частично','Closerouter','deepseek/deepseek-v4.1-flash-1017','Response ID: test','Response received','data-action="approve"']:
             self.assertIn(value,teacher_page)
         manual=first.headers['location']+'/analyze'
+        app_id=int(first.headers['location'].split('/')[-1])
+        with server.connect() as db:
+            token=server.reserve_review(db,app_id)
+        self.assertIn('data-pending="1"',client.get(first.headers['location']).text)
+        with patch('ai_review.analyze_application') as duplicate:
+            self.assertEqual(client.post(manual).status_code,303)
+            duplicate.assert_not_called()
+        with server.connect() as db:
+            db.execute('delete from ai_jobs where app=? and token=?',(app_id,token))
         retries=[]
         def retry_once(request):
             retries.append(request)

@@ -118,3 +118,26 @@ for (const form of document.forms) {
     }
   });
 }
+
+async function refreshReview() {
+  const current = document.querySelector('#analysis[data-pending="1"]');
+  if (!current) return;
+  try {
+    const response = await fetch(location.pathname + location.search, {cache: 'no-store'});
+    if (!response.ok) throw new Error('review status');
+    const page = new DOMParser().parseFromString(await response.text(), 'text/html');
+    const next = page.querySelector('#analysis');
+    if (!next) {
+      location.reload();
+      return;
+    }
+    if (next.dataset.pending === '0') {
+      current.replaceWith(next);
+      return;
+    }
+  } catch {
+    // A transient network error should not stop status updates.
+  }
+  setTimeout(refreshReview, 3000);
+}
+setTimeout(refreshReview, 3000);

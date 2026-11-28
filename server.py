@@ -576,8 +576,11 @@ def review(db,a,role,lang='en'):
     if a['url']: b+=link(a['url'],T('Open the result of the work'))
     for f in files: b+=f'<p>{e(T(f["label"]))}: <a class="download" href="/file/{f["id"]}">{icon("download")}{T("Download")} {e(f["name"])}</a></p>'
     b+='</article>'
+    pending=teacher and review_pending(db,i)
     if teacher:
-        b+=f'<section id="analysis"><h2>{T("AI review of the materials")}</h2><form method="post" action="/app/{i}/analyze"><button class="action primary">{T("Run AI review")}</button><p role="status" aria-live="polite"></p></form>'
+        busy=' disabled' if pending else ''
+        status=T('The model is checking the materials…') if pending else ''
+        b+=f'<section id="analysis" data-pending="{int(bool(pending))}"><h2>{T("AI review of the materials")}</h2><form method="post" action="/app/{i}/analyze"><button class="action primary"{busy}>{T("Run AI review")}</button><p role="status" aria-live="polite">{status}</p></form>'
     row=db.execute('select report,error from ai_reports where app=?',(i,)).fetchone() if teacher else None
     report=row['report'] if row else None
     ai_error=json.loads(row['error']) if row and row['error'] else None
@@ -662,12 +665,26 @@ app=FastAPI(title='Паспорт компетенций', lifespan=lifespan, do
 
 app.mount('/fonts',StaticFiles(directory=ROOT/'fonts'),name='fonts')
 
-def analyze(i,revision):
+AI_JOB_TTL = 180
+
+def review_pending(db,i):
+    return db.execute('select 1 from ai_jobs where app=? and started>=?',(i,time.time()-AI_JOB_TTL)).fetchone()
+
+def reserve_review(db,i):
     token=secrets.token_hex(16)
+    db.execute('delete from ai_jobs where app=? and started<?',(i,time.time()-AI_JOB_TTL))
+    if db.execute('insert or ignore into ai_jobs values(?,?,?)',(i,token,time.time())).rowcount:
+        return token
+    return None
+
+def analyze(i,revision):
     with connect() as db:
-        db.execute('delete from ai_jobs where app=? and started<?',(i,time.time()-180))
-        if not db.execute('insert or ignore into ai_jobs values(?,?,?)',(i,token,time.time())).rowcount:
-            return 'busy'
+        token=reserve_review(db,i)
+    if not token:
+        return 'busy'
+    return run_review(i,revision,token)
+
+def run_review(i,revision,token):
     try:
         return generate_report(i,revision,token)
     finally:
@@ -734,6 +751,10 @@ def dispatch(request,cabinet,tasks):
                 if cabinet.role!=a['teacher']: raise Problem(403,cabinet.T('Only the assigned teacher can run the review'))
                 db.execute('insert or ignore into ai_reports(app,revision) values(?,0)',(i,))
                 revision=db.execute('select revision from ai_reports where app=?',(i,)).fetchone()[0]
+                token=reserve_review(db,i)
+                if token:
+                    db.execute('update ai_reports set error=NULL where app=?',(i,))
+                    tasks.add_task(run_review,i,revision,token)
             else:
                 result=cabinet.change(db,path)
             if path=='/new' or path.endswith('/reply'):
@@ -742,9 +763,6 @@ def dispatch(request,cabinet,tasks):
                 db.execute('insert or replace into ai_reports(app,revision,report,error) values(?,?,NULL,NULL)',(i,revision))
                 tasks.add_task(analyze,i,revision)
         if path.endswith('/analyze'):
-            outcome=analyze(i,revision)
-            if outcome=='busy': raise Problem(409,cabinet.T('The review is already running. Refresh the result in a few seconds.'))
-            if outcome=='stale': raise Problem(409,cabinet.T('The materials have changed. Run the review again.'))
             return RedirectResponse(f'/app/{i}#analysis',303)
         response=RedirectResponse(result[0],303,headers={'Cache-Control':'no-store'})
         if len(result)>1:
