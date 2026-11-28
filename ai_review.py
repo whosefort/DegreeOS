@@ -27,7 +27,7 @@ class Assessment(BaseModel):
     question: str = Field(default='', max_length=600)
 
 CLOSEROUTER_URL = 'https://api.closerouter.dev/v1'
-CLOSEROUTER_MODEL = 'openai/gpt-5.4-mini'
+CLOSEROUTER_MODEL = 'deepseek/deepseek-v4.1-flash-1017'
 
 
 class ReviewError(Exception):
@@ -176,3 +176,30 @@ def local_assessment(application, criterion, evidence):
         'source': 'Локальная проверка по правилам (без модели)',
         'received_at': datetime.now(timezone.utc).isoformat(timespec='seconds'),
     }
+
+def check_provider():
+    """Проверяет боевой шлюз на синтетической заявке, не меняя данные приложения."""
+    if not os.getenv('CLOSEROUTER_API_KEY'):
+        print('CLOSEROUTER_API_KEY не задан в окружении контейнера.')
+        return 1
+    try:
+        report = analyze_application(
+            {'skill': 'SQL', 'claim': 'Проверила сумму оплаченных заказов.',
+             'fragment': 'sample.sql', 'url': ''},
+            'Объяснить фильтр и сверить итог на контрольных данных.',
+            [{'label': 'Результат работы', 'name': 'sample.sql',
+              'excerpt': b"SELECT SUM(amount) FROM orders WHERE status = 'paid';"}],
+            [],
+        )
+    except ReviewError as exc:
+        print(f'Ошибка проверки CloseRouter [{exc.code}]: {exc.message}')
+        return 1
+    if not report['completion_id']:
+        print('CloseRouter вернул заключение без ID ответа.')
+        return 1
+    print(f"CloseRouter OK | model={report['model']} | response_id={report['completion_id']}")
+    return 0
+
+
+if __name__ == '__main__':
+    raise SystemExit(check_provider())

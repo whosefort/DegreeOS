@@ -150,7 +150,7 @@ class Scenario(unittest.TestCase):
         calls=[]
         def respond(request):
             calls.append(request)
-            return httpx.Response(200,json={'id':'test','created':1,'model':'openai/gpt-5.4-mini','object':'chat.completion','choices':[{'index':0,'finish_reason':'stop','message':{'role':'assistant','content':json.dumps(assessment)}}]})
+            return httpx.Response(200,json={'id':'test','created':1,'model':'deepseek/deepseek-v4.1-flash-1017','object':'chat.completion','choices':[{'index':0,'finish_reason':'stop','message':{'role':'assistant','content':json.dumps(assessment)}}]})
         def timeout(request):
             raise httpx.ReadTimeout('timeout',request=request)
         with patch.object(httpx.HTTPTransport,'handle_request',side_effect=respond):
@@ -158,13 +158,13 @@ class Scenario(unittest.TestCase):
         self.assertEqual(len(calls),1)
         self.assertEqual(str(calls[0].url),'https://api.closerouter.dev/v1/chat/completions')
         self.assertEqual(calls[0].headers['Authorization'],'Bearer test')
-        self.assertEqual(json.loads(calls[0].content)['model'],'openai/gpt-5.4-mini')
+        self.assertEqual(json.loads(calls[0].content)['model'],'deepseek/deepseek-v4.1-flash-1017')
         with patch.object(httpx.HTTPTransport,'handle_request',side_effect=timeout):
             second=client.post('/new',data=data)
         for response in [first,second]: self.assertEqual(response.status_code,303)
         client.post('/login',data={'role':'strategy','password':settings['PASSWORD_STRATEGY']})
         teacher_page=client.get(first.headers['location']).text
-        for value in ['Preliminary AI review: Частично','Closerouter','openai/gpt-5.4-mini','Response ID: test','Response received']:
+        for value in ['Preliminary AI review: Частично','Closerouter','deepseek/deepseek-v4.1-flash-1017','Response ID: test','Response received']:
             self.assertIn(value,teacher_page)
         manual=first.headers['location']+'/analyze'
         with patch.object(httpx.HTTPTransport,'handle_request',side_effect=respond):
