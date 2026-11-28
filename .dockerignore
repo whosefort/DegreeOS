@@ -8,3 +8,4 @@
 !fonts/*.woff2
 !competencies.py
 !sql_status.py
+!controls.js

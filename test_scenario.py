@@ -156,6 +156,17 @@ class Scenario(unittest.TestCase):
         teacher_page=client.get(first.headers['location']).text
         for value in ['ИИ · Частично','Closerouter','openai/gpt-5.4-mini','ID ответа: test','Ответ получен']:
             self.assertIn(value,teacher_page)
+        manual=first.headers['location']+'/analyze'
+        with patch.object(httpx.HTTPTransport,'handle_request',side_effect=respond):
+            before=len(calls)
+            self.assertEqual(client.post(manual).status_code,303)
+            self.assertEqual(len(calls),before+1)
+        with patch.object(httpx.HTTPTransport,'handle_request',side_effect=timeout):
+            self.assertEqual(client.post(manual).status_code,502)
+        self.assertIn('ID ответа: test',client.get(first.headers['location']).text)
         self.assertIn('Демопример',client.get(second.headers['location']).text)
+        for role in ['anna','finance','employer']:
+            client.post('/login',data={'role':role,'password':'hackathon2026'})
+            self.assertEqual(client.post(manual).status_code,403)
 
 if __name__=='__main__': unittest.main()

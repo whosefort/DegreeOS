@@ -54,8 +54,11 @@ document.querySelector('#prefill').addEventListener('click', () => {
   criterion();
   fields.format.value = example.format;
   format();
-  for (const name of ['project','period','claim','others','fragment','work_text']) {
+  for (const name of ['project','claim','others','fragment','work_text']) {
     fields[name].value = example[name];
   }
+  fields.period_from.value = '2026-11';
+  fields.period_to.value = '2026-11';
+  fields.period_from.dispatchEvent(new Event('input', {bubbles:true}));
   fields.project.focus();
 });
