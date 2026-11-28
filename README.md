@@ -16,7 +16,7 @@ python3 -m venv .venv
 
 ## Развёртывание на VPS
 
-На VPS потребуются Linux, Docker Engine, Docker Compose v2 с поддержкой `up --wait` и Python 3. Скопируйте в один каталог Dockerfile, compose.yaml, compose.local.yaml, Caddyfile, .dockerignore, deploy.sh, deploy_proxy.py, setup_env.py, requirements.txt, sql_status.py, competencies.py, server.py, ai_review.py, form.js, controls.js, book.js, style.css и каталог fonts/. Из этого каталога запустите мастер установки.
+На VPS потребуются Linux, Docker Engine, Docker Compose v2 с поддержкой `up --wait` и Python 3. Скопируйте в один каталог Dockerfile, compose.yaml, compose.local.yaml, Caddyfile, .dockerignore, deploy.sh, deploy_proxy.py, setup_env.py, requirements.txt, sql_status.py, competencies.py, server.py, ai_review.py, form.js, controls.js, book.js, i18n.py, migrate_i18n.py, style.css и каталог fonts/. Из этого каталога запустите мастер установки.
 
 ```sh
 ./deploy.sh
@@ -87,3 +87,18 @@ docker compose run --rm -T app python -c "import shutil,sys; f=open('/data/passp
 На VPS выполните `docker compose exec -T app python -m sql_status`. Код 0 означает, что для стартового SQL-кейса сохранён структурированный ответ Closerouter с ID. Команда выводит путь карточки, фактическое имя модели, ID и время получения. Те же поля видны Илье Орлову в разделе «Предварительный разбор ИИ». Старые ответы без ID перепроверяются при старте с настроенным шлюзом.
 
 В карточке назначенного преподавателя кнопка «Запустить ИИ-разбор» повторно отправляет материалы в настроенную модель. В случае ошибки предыдущее заключение сохраняется, а поля открытых форм остаются заполненными.
+
+## Язык интерфейса
+
+Интерфейс открывается на английском. В шапке переключатель EN / RU сохраняет выбор в cookie `lang` на год. Прямой адрес `/lang?set=ru&next=/` переключает язык и возвращает на страницу. Тексты интерфейса лежат в `i18n.py`, ключ — английская фраза, значение — русский перевод.
+
+Переводится только интерфейс. Заявки, файлы, заключения ИИ и данные в базе хранятся на языке, на котором созданы. Ключи статусов, ролей, типов проектов, навыков и оценок ИИ не меняются, потому что по ним идут сравнения и выборки.
+
+Для уже заполненной базы VPS один раз перенесите сохранённые русские метки файлов и сообщения истории на английские ключи:
+
+```sh
+docker compose exec -T app python -m migrate_i18n --dry-run
+docker compose exec -T app python -m migrate_i18n
+```
+
+Скрипт идемпотентен и ничего не удаляет. Перед запуском сделайте резервную копию базы.

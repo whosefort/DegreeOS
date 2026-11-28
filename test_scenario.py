@@ -31,7 +31,7 @@ class Scenario(unittest.TestCase):
             catalog='/?'+urlencode(dict(name='анна',skill=skill))
             data=dict(skill=skill,kind='Кейс-чемпионат',project='Выход на новый рынок',period='май 2026',format=server.TEAM,claim='Выбрала конкурентов и сравнила тарифы',others='Коллеги оценили спрос',fragment='Слайды 5–7')
             app=request('anna','/new',data,{'work':('slides.txt','Слайд 5 · Таблица сравнения тарифов'),'participation':('certificate.txt','Анна · финалист')},303)
-            self.assertNotIn('Открыть паспорт',request('employer',catalog))
+            self.assertNotIn('Open passport',request('employer',catalog))
             import re
             work_url=re.search(r'href="(/file/\d+)"',request('strategy',app)).group(1)
             self.assertIn('Таблица',request('strategy',work_url))
@@ -44,7 +44,7 @@ class Scenario(unittest.TestCase):
             self.assertIn('history.txt',request('strategy',app))
             wording='Анна сравнила тарифы пяти конкурентов и предложила изменить стартовый пакет.'
             request('strategy',app+'/approve',dict(basis='Сверены автор и история изменений',wording=wording),status=303)
-            self.assertIn('Открыть паспорт',request('employer',catalog))
+            self.assertIn('Open passport',request('employer',catalog))
             page=request('employer','/passport/anna')
             for s in [wording,'mailto:anna@example.org']: self.assertIn(s,page)
             for s in [question,'history.txt','Сверены автор']: self.assertNotIn(s,page)
@@ -52,7 +52,7 @@ class Scenario(unittest.TestCase):
             request('employer','/file/3',status=403)
             request('anna','/settings',dict(email=settings['email']),status=303)
             request('employer','/passport/anna',status=404)
-            self.assertNotIn('Открыть паспорт',request('employer',catalog))
+            self.assertNotIn('Open passport',request('employer',catalog))
 
     def test_waiting_and_final_decisions_after_restart(self):
         folder=self.enterContext(tempfile.TemporaryDirectory())
@@ -97,7 +97,10 @@ class Scenario(unittest.TestCase):
             app=server.init()
             client.post('/login',data={'role':'anna','password':'hackathon2026'})
             tree=client.get('/skills').text
-            for name in ('IT','SQL','Python','Архитектура приложений','Финансы'): self.assertIn(name,tree)
+            for name in ('IT','SQL','Python','Application architecture','Finance'): self.assertIn(name,tree)
+            client.cookies.set('lang','ru')
+            self.assertIn('Архитектура приложений',client.get('/skills').text)
+            client.cookies.set('lang','en')
             self.assertIn('SQL',client.get('/').text)
             with server.connect() as db:
                 self.assertEqual(db.execute('select count(*) from apps where student=? and skill=?',('anna','SQL')).fetchone()[0],1)
@@ -133,7 +136,7 @@ class Scenario(unittest.TestCase):
             self.assertRegex(selected.text,r'value="'+role+'" checked required')
             self.assertNotIn('sid',client.cookies)
         wrong=client.post('/login',data={'role':'finance','password':'wrong'})
-        self.assertIn('Илья Орлов',wrong.text)
+        self.assertIn('Ilya Orlov',wrong.text)
         self.assertNotIn('sid',client.cookies)
         self.assertEqual(client.post('/login',data={'role':'strategy'}).status_code,403)
         response=client.post('/login',data={'role':'anna','password':settings['PASSWORD_ANNA']})
@@ -157,7 +160,7 @@ class Scenario(unittest.TestCase):
         for response in [first,second]: self.assertEqual(response.status_code,303)
         client.post('/login',data={'role':'strategy','password':settings['PASSWORD_STRATEGY']})
         teacher_page=client.get(first.headers['location']).text
-        for value in ['ИИ · Частично','Closerouter','openai/gpt-5.4-mini','ID ответа: test','Ответ получен']:
+        for value in ['Preliminary AI review · Частично','Closerouter','openai/gpt-5.4-mini','Response ID: test','Response received']:
             self.assertIn(value,teacher_page)
         manual=first.headers['location']+'/analyze'
         with patch.object(httpx.HTTPTransport,'handle_request',side_effect=respond):
@@ -166,8 +169,8 @@ class Scenario(unittest.TestCase):
             self.assertEqual(len(calls),before+1)
         with patch.object(httpx.HTTPTransport,'handle_request',side_effect=timeout):
             self.assertEqual(client.post(manual).status_code,502)
-        self.assertIn('ID ответа: test',client.get(first.headers['location']).text)
-        self.assertIn('Демопример',client.get(second.headers['location']).text)
+        self.assertIn('Response ID: test',client.get(first.headers['location']).text)
+        self.assertIn('Demo example',client.get(second.headers['location']).text)
         for role in ['anna','finance','employer']:
             client.post('/login',data={'role':role,'password':'hackathon2026'})
             self.assertEqual(client.post(manual).status_code,403)

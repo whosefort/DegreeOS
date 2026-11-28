@@ -26,7 +26,7 @@ for (const book of document.querySelectorAll('[data-book]')) {
     });
     prev.disabled = index === 0;
     next.disabled = index === leaves.length - 1;
-    count.textContent = `${index + 1} из ${leaves.length}`;
+    count.textContent = `${index + 1} ${document.documentElement.lang === 'ru' ? 'из' : 'of'} ${leaves.length}`;
     if (focus) stage.focus({preventScroll: true});
     if (!reduce.matches && from !== -1) {
       book.classList.toggle('turning-back', index < from);

@@ -8,5 +8,7 @@
 !fonts/*.woff2
 !competencies.py
 !sql_status.py
+!i18n.py
+!migrate_i18n.py
 !controls.js
 !book.js

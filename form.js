@@ -1,10 +1,11 @@
 const catalog = JSON.parse(document.querySelector('#config').dataset.catalog);
 const fields = document.querySelector('main form').elements;
+const label = item => catalog.labels?.[item] ?? item;
 function choices(select, items) {
-  select.replaceChildren(...items.map(item => new Option(item, item)));
+  select.replaceChildren(...items.map(item => new Option(label(item), item)));
 }
 function criterion() {
-  document.querySelector('#criterion').textContent = catalog.skills[fields.skill.value];
+  document.querySelector('#criterion').textContent = label(catalog.skills[fields.skill.value] ?? '');
 }
 function skills() {
   const allowed = catalog.courses[fields.kind.value]?.[fields.course.value];
