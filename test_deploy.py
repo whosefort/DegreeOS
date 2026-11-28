@@ -36,13 +36,29 @@ class DeployTests(unittest.TestCase):
         domain='degreeos.gateservices.org'
         active={'apps':{'http':{'servers':{'srv0':{'listen':[':443'],'automatic_https':{'disable':True}}}}}}
         with tempfile.TemporaryDirectory() as directory, patch('deploy_proxy.Path',return_value=Path(directory)):
-            with self.assertRaisesRegex(RuntimeError,'сертификат'):
+            with patch('builtins.input',return_value='нет'), self.assertRaisesRegex(RuntimeError,'отменён'):
                 deploy_proxy.caddy_site_tls(active,domain)
             cert=Path(directory)/(domain+'.pem')
             key=cert.with_suffix('.key')
             cert.touch()
             key.touch()
             self.assertEqual(deploy_proxy.caddy_site_tls(active,domain),f'    tls {cert} {key}\n')
+
+    def test_origin_issuance(self):
+        import subprocess
+        def sign(domain,csr,token):
+            self.assertEqual(token,'test-token')
+            request=Path(folder)/'request.csr'
+            request.write_text(csr)
+            return subprocess.check_output(['openssl','x509','-req','-in',str(request),'-signkey',str(key),'-days','3'],text=True,stderr=subprocess.PIPE)
+        with tempfile.TemporaryDirectory() as folder:
+            cert=Path(folder)/'site.pem'
+            key=cert.with_suffix('.key')
+            with patch('builtins.input',return_value='да'), patch.dict(os.environ,{'CLOUDFLARE_API_TOKEN':'test-token'}), patch('deploy_proxy.grp.getgrnam') as group, patch('deploy_proxy.request_origin_certificate',side_effect=sign):
+                group.return_value.gr_gid=os.getgid()
+                deploy_proxy.issue_origin_certificate('degreeos.gateservices.org',cert,key)
+            self.assertTrue(cert.exists())
+            self.assertEqual(key.stat().st_mode & 0o777,0o640)
 
     def test_caddy_rollback(self):
         with tempfile.TemporaryDirectory() as directory:

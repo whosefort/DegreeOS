@@ -1,4 +1,7 @@
 """Проверки VPS и настройка прокси на хосте Ubuntu."""
+import getpass
+import grp
+import http.client
 import json
 import os
 from pathlib import Path
@@ -69,6 +72,54 @@ def replace(path,text):
     os.chmod(tmp.name,path.stat().st_mode & 0o777 if path.exists() else 0o644)
     os.replace(tmp.name,path)
 
+def request_origin_certificate(domain, csr, token):
+    connection=http.client.HTTPSConnection('api.cloudflare.com',timeout=30)
+    try:
+        payload={'hostnames':[domain], 'csr':csr, 'request_type':'origin-rsa', 'requested_validity':5475}
+        connection.request('POST','/client/v4/certificates',body=json.dumps(payload),
+                           headers={'Authorization':'Bearer '+token,'Content-Type':'application/json'})
+        response=connection.getresponse()
+        body=response.read()
+        if response.status not in (200,201):
+            raise RuntimeError(f'Cloudflare Origin CA: HTTP {response.status}. Проверьте токен и разрешение SSL and Certificates: Edit для зоны.')
+        try:
+            result=json.loads(body)
+            if result['success'] and isinstance(result['result']['certificate'],str):
+                return result['result']['certificate']
+        except (ValueError,KeyError,TypeError):
+            pass
+        raise RuntimeError('Cloudflare вернул ответ без сертификата.')
+    finally:
+        connection.close()
+
+def issue_origin_certificate(domain,cert,key):
+    if cert.exists():
+        raise RuntimeError(f'Для существующего {cert} отсутствует закрытый ключ. Восстановите соответствующий ключ в {key}.')
+    answer=input(f'Выпустить и установить Cloudflare Origin CA для {domain}? [Да/нет] ').strip().lower()
+    if answer not in ('','да','д','yes','y'):
+        raise RuntimeError('Выпуск сертификата отменён.')
+    token=os.getenv('CLOUDFLARE_API_TOKEN') or getpass.getpass('Cloudflare API token (зона → SSL and Certificates → Edit): ').strip()
+    if not token:
+        raise RuntimeError('Для выпуска нужен Cloudflare API token.')
+    group=grp.getgrnam('caddy').gr_gid
+    cert.parent.mkdir(parents=True,exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=cert.parent) as tmp:
+        staged_key=Path(tmp)/'origin.key'
+        staged_cert=Path(tmp)/'origin.pem'
+        if not key.exists():
+            subprocess.run(['openssl','genpkey','-algorithm','RSA','-pkeyopt','rsa_keygen_bits:2048','-out',str(staged_key)],check=True,stderr=subprocess.PIPE)
+            os.chown(staged_key,-1,group)
+            staged_key.chmod(0o640)
+            os.link(staged_key,key)
+        csr=output('openssl','req','-new','-key',str(key),'-subj','/CN='+domain)
+        staged_cert.write_text(request_origin_certificate(domain,csr,token))
+        subprocess.run(['openssl','verify','-partial_chain','-trusted',str(staged_cert),'-verify_hostname',domain,str(staged_cert)],check=True)
+        if output('openssl','x509','-in',str(staged_cert),'-pubkey','-noout')!=output('openssl','pkey','-in',str(key),'-pubout'):
+            raise RuntimeError('Сертификат не соответствует закрытому ключу.')
+        staged_cert.chmod(0o644)
+        os.link(staged_cert,cert)
+    print('Сертификат установлен:',cert)
+
 def caddy_site_tls(active, domain):
     cert=Path('/etc/caddy/certs')/(domain+'.pem')
     key=cert.with_suffix('.key')
@@ -81,7 +132,8 @@ def caddy_site_tls(active, domain):
             https.get('disable') or https.get('disable_certificates') or
             domain in https.get('skip',[]) or domain in https.get('skip_certificates',[])
         ):
-            raise RuntimeError(f'Caddy отключил автоматические сертификаты. Установите сертификат для {domain} в {cert} и его закрытый ключ в {key}, затем повторите настройку прокси.')
+            issue_origin_certificate(domain,cert,key)
+            return f'    tls {cert} {key}\n'
     if cert.exists() or key.exists():
         raise RuntimeError(f'Требуются оба файла TLS: {cert} и {key}')
     return ''
@@ -95,12 +147,12 @@ def apply_proxy(kind,domain,port):
         before=path.read_text()
         start,end=marker+' BEGIN',marker+' END'
         active=json.loads(output('caddy','adapt','--config',str(path),'--adapter','caddyfile'))
-        tls=caddy_site_tls(active,domain)
-        block=f'{start}\n{domain} {{\n{tls}    reverse_proxy 127.0.0.1:{port}\n}}\n{end}\n'
         pattern=re.compile('^'+re.escape(start)+'.*?^'+re.escape(end)+'\n?',re.M|re.S)
         rest=pattern.sub('',before)
         if start not in before and f'"{domain}"' in json.dumps(active):
             raise RuntimeError('Домен уже присутствует в конфигурации Caddy. Проверьте его существующий маршрут.')
+        tls=caddy_site_tls(active,domain)
+        block=f'{start}\n{domain} {{\n{tls}    reverse_proxy 127.0.0.1:{port}\n}}\n{end}\n'
         config=rest.rstrip()+'\n\n'+block
         def reload_proxy():
             subprocess.run(['caddy','validate','--config',str(path),'--adapter','caddyfile'],check=True)
