@@ -326,7 +326,7 @@ form[aria-busy=true] button:disabled{opacity:.65;cursor:progress}form [role=stat
 .book-cover .lp-cta .button{min-height:46px;padding:9px 20px;background:transparent;color:#fff;border:1px solid rgb(255 255 255/.45)}
 .book-cover .lp-cta .button:hover{background:rgb(255 255 255/.1);filter:none}
 .paper{position:relative;height:100%;display:flex;flex-direction:column;padding:clamp(22px,3.6vw,36px);color:#1b2340;background:radial-gradient(120% 90% at 100% 100%,rgba(23,48,112,.055),transparent 62%),linear-gradient(160deg,#fdfcf8,#f7f4ea);box-shadow:inset 14px 0 26px -20px rgba(15,34,82,.5)}
-.paper::after{content:"";position:absolute;right:-8%;bottom:-10%;width:66%;height:62%;pointer-events:none;opacity:.5;background:radial-gradient(circle at 70% 70%,rgba(90,61,216,.06),transparent 55%),repeating-radial-gradient(circle at 70% 70%,rgba(23,48,112,.05) 0 1px,transparent 1px 9px)}
+.paper::after{content:"";position:absolute;right:0;bottom:0;width:66%;height:62%;pointer-events:none;opacity:.5;background:radial-gradient(circle at 70% 70%,rgba(90,61,216,.06),transparent 55%),repeating-radial-gradient(circle at 70% 70%,rgba(23,48,112,.05) 0 1px,transparent 1px 9px)}
 .paper-top{display:flex;justify-content:space-between;gap:12px;font:500 11px/1.4 var(--sans);letter-spacing:.08em;text-transform:uppercase;color:#5a6690;border-bottom:1px solid #ddd8ca;padding-bottom:10px}
 .paper h2{font:400 clamp(26px,2.6vw,34px)/1.15 "HSE Slab",Georgia,serif;letter-spacing:-.01em;margin:18px 0 12px;color:#1b2340}
 .paper-body{font:400 15px/1.6 "HSE Sans",Arial,sans-serif;color:#2a3352;display:grid;gap:10px;align-content:start}
@@ -360,3 +360,24 @@ form[aria-busy=true] button:disabled{opacity:.65;cursor:progress}form [role=stat
 .cover-kicker{display:block;font:500 13px/1.4 var(--sans);letter-spacing:.04em;color:#c9d4f3;margin-bottom:clamp(18px,4vh,40px)}
 .who .button{white-space:nowrap}
 @media(max-width:520px){.who>small{display:none}}
+
+/* Stack the sheets in one grid cell. The longest page sets the book height. */
+.book{width:100%}
+.book-stage{min-height:clamp(390px,65vw,540px);aspect-ratio:auto;display:grid}
+.book-body{position:relative;inset:auto;display:grid;min-width:0}
+.leaf{position:relative;inset:auto;grid-area:1/1;display:grid;min-width:0}
+.leaf-front{position:relative;inset:auto}
+.leaf-front .paper{height:auto;min-height:100%}
+.paper-foot{margin-top:auto;padding-top:10px}
+.paper-body{padding-bottom:16px}
+.book-ctrl{gap:6px}
+.book-count{min-width:0;white-space:nowrap}
+.book-dots{overflow:visible}
+.book-ctrl .book-dot{width:24px;padding:0}
+.meta>span{white-space:normal;overflow-wrap:anywhere}
+main h1,main h2,main h3,.pp-f dd,.who>div{overflow-wrap:anywhere}
+@media(max-width:800px){
+  .login{grid-template-columns:minmax(0,1fr)}
+  .login>section:last-child{grid-row:1}
+}
+.paper-top>span:last-child{white-space:nowrap}
