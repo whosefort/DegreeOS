@@ -36,7 +36,9 @@ class DeployTests(unittest.TestCase):
         domain='degreeos.gateservices.org'
         active={'apps':{'http':{'servers':{'srv0':{'listen':[':443'],'automatic_https':{'disable':True}}}}}}
         with tempfile.TemporaryDirectory() as directory, patch('deploy_proxy.Path',return_value=Path(directory)):
-            with patch('builtins.input',return_value='нет'), self.assertRaisesRegex(RuntimeError,'отменён'):
+            with patch('builtins.input',return_value=''):
+                self.assertIsNone(deploy_proxy.caddy_site_tls(active,domain))
+            with patch('builtins.input',return_value='0'), self.assertRaisesRegex(RuntimeError,'отменён'):
                 deploy_proxy.caddy_site_tls(active,domain)
             cert=Path(directory)/(domain+'.pem')
             key=cert.with_suffix('.key')

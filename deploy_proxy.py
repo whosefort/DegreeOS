@@ -123,6 +123,7 @@ def issue_origin_certificate(domain,cert,key):
 def caddy_site_tls(active, domain):
     cert=Path('/etc/caddy/certs')/(domain+'.pem')
     key=cert.with_suffix('.key')
+    if (cert.parent/(domain+'.letsencrypt')).exists(): return None
     if cert.exists() and key.exists():
         return f'    tls {cert} {key}\n'
     servers=active.get('apps',{}).get('http',{}).get('servers',{})
@@ -132,6 +133,9 @@ def caddy_site_tls(active, domain):
             https.get('disable') or https.get('disable_certificates') or
             domain in https.get('skip',[]) or domain in https.get('skip_certificates',[])
         ):
+            choice=input("Сертификат: 1 — Let's Encrypt без токена, 2 — Cloudflare Origin CA, 0 — отмена [1]: ").strip()
+            if choice in ('','1'): return None
+            if choice!='2': raise RuntimeError('Выпуск сертификата отменён.')
             issue_origin_certificate(domain,cert,key)
             return f'    tls {cert} {key}\n'
     if cert.exists() or key.exists():
@@ -152,8 +156,18 @@ def apply_proxy(kind,domain,port):
         if start not in before and f'"{domain}"' in json.dumps(active):
             raise RuntimeError('Домен уже присутствует в конфигурации Caddy. Проверьте его существующий маршрут.')
         tls=caddy_site_tls(active,domain)
-        block=f'{start}\n{domain} {{\n{tls}    reverse_proxy 127.0.0.1:{port}\n}}\n{end}\n'
-        config=rest.rstrip()+'\n\n'+block
+        prefix=rest.rstrip()+'\n\n'+start+'\n'
+        use_le=tls is None
+        if use_le:
+            if not shutil.which('certbot'):
+                raise RuntimeError('Установите Certbot: apt-get install certbot. Затем повторите ./deploy.sh.')
+            webroot=Path('/var/www/degreeos-acme')
+            challenge=f'http://{domain} {{\n    handle /.well-known/acme-challenge/* {{\n        root * {webroot}\n        file_server\n    }}\n    handle {{\n        redir https://{domain}{{uri}} 308\n    }}\n}}\n'
+            bootstrap=prefix+challenge+end+'\n'
+            prefix+=challenge
+            certdir=Path('/etc/caddy/certs')
+            tls=f'    tls {certdir}/{domain}.pem {certdir}/{domain}.key\n'
+        config=prefix+f'{domain} {{\n{tls}    reverse_proxy 127.0.0.1:{port}\n}}\n{end}\n'
         def reload_proxy():
             subprocess.run(['caddy','validate','--config',str(path),'--adapter','caddyfile'],check=True)
             subprocess.run(['systemctl','reload','caddy'],check=True)
@@ -180,6 +194,30 @@ def apply_proxy(kind,domain,port):
             backup.write(before)
             print('Резервная копия:',backup.name)
     try:
+        if kind=='caddy' and use_le:
+            webroot.mkdir(parents=True,exist_ok=True)
+            certdir.mkdir(parents=True,exist_ok=True)
+            replace(path,bootstrap)
+            reload_proxy()
+            lineage=Path('/etc/letsencrypt/live')/domain
+            hookdir=Path('/etc/letsencrypt/renewal-hooks/deploy')
+            hookdir.mkdir(parents=True,exist_ok=True)
+            hook=hookdir/('degreeos-'+domain)
+            script=f"""#!/bin/sh
+set -eu
+[ "$RENEWED_LINEAGE" = "{lineage}" ] || exit 0
+install -m 0644 "$RENEWED_LINEAGE/fullchain.pem" "{certdir}/{domain}.pem.new"
+install -m 0640 -g caddy "$RENEWED_LINEAGE/privkey.pem" "{certdir}/{domain}.key.new"
+mv "{certdir}/{domain}.pem.new" "{certdir}/{domain}.pem"
+mv "{certdir}/{domain}.key.new" "{certdir}/{domain}.key"
+systemctl reload caddy
+"""
+            subprocess.run(['certbot','certonly','--server','https://acme-v02.api.letsencrypt.org/directory',
+                            '--webroot','-w',str(webroot),'--cert-name',domain,'-d',domain,'--keep-until-expiring'],check=True)
+            replace(hook,script)
+            hook.chmod(0o700)
+            subprocess.run([str(hook)],env={**os.environ,'RENEWED_LINEAGE':str(lineage)},check=True)
+            (certdir/(domain+'.letsencrypt')).touch()
         if kind=='nginx' and not (cert/'fullchain.pem').exists():
             if not shutil.which('certbot'): raise RuntimeError('Для выпуска сертификата установите certbot и повторите настройку.')
             webroot.mkdir(parents=True,exist_ok=True)
